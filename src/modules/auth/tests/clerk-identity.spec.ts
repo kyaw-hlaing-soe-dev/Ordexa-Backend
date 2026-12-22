@@ -70,6 +70,47 @@ describe('ClerkIdentity', () => {
     expect(getSession).toHaveBeenCalledWith('session_test');
   });
 
+  it.each([
+    [0, true],
+    [14, true],
+    [15, false],
+    [-1, false],
+  ])('checks MFA age %i minutes', async (age, expected) => {
+    vi.stubEnv('CLERK_SECRET_KEY', 'test');
+    vi.stubEnv('CLERK_AUTHORIZED_PARTIES', 'https://shop.example.test');
+    clerkMocks.verifyToken.mockResolvedValue({
+      sub: 'u',
+      sid: 's',
+      azp: 'https://shop.example.test',
+      fva: [0, age],
+    });
+    clerkMocks.createClerkClient.mockReturnValue({
+      sessions: {
+        getSession: vi
+          .fn()
+          .mockResolvedValue({ status: 'active', userId: 'u' }),
+      },
+    });
+    expect((await identity.verify('fixture')).secondFactor).toBe(expected);
+  });
+  it.each([
+    ['revoked', 'u'],
+    ['active', 'another'],
+  ])('rejects a %s session for %s', async (status, userId) => {
+    vi.stubEnv('CLERK_SECRET_KEY', 'test');
+    vi.stubEnv('CLERK_AUTHORIZED_PARTIES', 'https://shop.example.test');
+    clerkMocks.verifyToken.mockResolvedValue({
+      sub: 'u',
+      sid: 's',
+      azp: 'https://shop.example.test',
+    });
+    clerkMocks.createClerkClient.mockReturnValue({
+      sessions: { getSession: vi.fn().mockResolvedValue({ status, userId }) },
+    });
+    await expect(identity.verify('fixture')).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
+  });
   it('rejects a token whose authorized party does not match configuration', async () => {
     vi.stubEnv('CLERK_SECRET_KEY', 'unit-test-value');
     vi.stubEnv('CLERK_AUTHORIZED_PARTIES', 'https://shop.example.test');
