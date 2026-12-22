@@ -154,15 +154,61 @@ function json(description: string, schema: object) {
 const error = object({
   error: object({ code: text, message: text, requestId: uuid }),
 });
+const reference = (name: string) => ({ $ref: '#/components/schemas/' + name });
+const shopList = { type: 'array', items: reference('BusinessSummary') };
+const sessionOperation = (
+  operationId: string,
+  status: number,
+  schema = reference('SessionEnvelope'),
+) => ({
+  operationId,
+  security: [{ bearer: [] }],
+  responses: {
+    [status]: json('Authenticated workspace', schema),
+    '401': { description: 'Missing or invalid session' },
+    '403': { description: 'Workspace access denied' },
+  },
+});
 const contract = {
   openapi: '3.0.3',
   info: { title: 'Ordexa', version: '0.1.0' },
   components: {
     securitySchemes: {
-      session: { type: 'apiKey', in: 'cookie', name: 'ordexa_access' },
       bearer: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
     },
     schemas: {
+      BusinessRole: { ...text, enum: ['OWNER', 'MANAGER', 'STAFF'] },
+      BusinessSummary: object(
+        {
+          id: uuid,
+          name: text,
+          slug: text,
+          organizationId: text,
+          currency: { ...text, enum: ['MMK'] },
+          timezone: { ...text, enum: ['Asia/Yangon'] },
+          language: { ...text, enum: ['my', 'en'] },
+          role: reference('BusinessRole'),
+        },
+        ['organizationId'],
+      ),
+      UserProfile: object(
+        {
+          id: uuid,
+          email: { ...text, format: 'email' },
+          displayName: text,
+          phone: { ...text, nullable: true },
+        },
+        ['phone'],
+      ),
+      SessionData: object({
+        user: reference('UserProfile'),
+        businesses: shopList,
+        capabilities: {
+          type: 'object',
+          additionalProperties: { type: 'array', items: text },
+        },
+      }),
+      SessionEnvelope: object({ data: reference('SessionData') }),
       ShopDashboard: dashboard,
       PerformanceResponse: performance,
       SavedMarketingPlan: plan,
@@ -171,6 +217,30 @@ const contract = {
     },
   },
   paths: {
+    '/health/live': {
+      get: { responses: { '200': json('Live', object({ status: text })) } },
+    },
+    '/health/ready': {
+      get: {
+        responses: {
+          '200': json(
+            'Ready',
+            object({ status: text, checks: object({ database: text }) }),
+          ),
+          '503': { description: 'Unavailable' },
+        },
+      },
+    },
+    '/api/v1/auth/me': { get: sessionOperation('getSession', 200) },
+    '/api/v1/auth/sync': { post: sessionOperation('syncSession', 201) },
+    '/api/v1/businesses': {
+      get: sessionOperation('listBusinesses', 200, object({ data: shopList })),
+      post: sessionOperation(
+        'registerBusiness',
+        201,
+        object({ data: reference('BusinessSummary') }),
+      ),
+    },
     '/': {
       get: {
         responses: {
@@ -186,7 +256,7 @@ const contract = {
         operationId: 'getShopDashboard',
         description:
           'The period limits summary only. Staff receive null for sales, customer count, order customers and amounts. Whole MMK amounts are decimal strings.',
-        security: [{ session: [] }, { bearer: [] }],
+        security: [{ bearer: [] }],
         parameters: [
           { in: 'path', name: 'businessId', required: true, schema: uuid },
           { in: 'query', name: 'period', schema: period },
