@@ -159,7 +159,7 @@ const shopList = { type: 'array', items: reference('BusinessSummary') };
 const sessionOperation = (
   operationId: string,
   status: number,
-  schema = reference('SessionEnvelope'),
+  schema: object = reference('SessionEnvelope'),
 ) => ({
   operationId,
   security: [{ bearer: [] }],
