@@ -37,7 +37,7 @@ it('atomically queues an AI job only after reserving one usage slot', async () =
       }),
     },
     aiUsagePeriod: {
-      upsert: vi.fn().mockResolvedValue({ requestsUsed: 1 }),
+      createMany: vi.fn().mockResolvedValue({ count: 1 }),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     aiJob: {
@@ -73,7 +73,7 @@ it('does not queue a job when the concurrent quota reservation loses', async () 
       }),
     },
     aiUsagePeriod: {
-      upsert: vi.fn().mockResolvedValue({ requestsUsed: 0 }),
+      createMany: vi.fn().mockResolvedValue({ count: 1 }),
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     aiJob: { create: vi.fn() },
