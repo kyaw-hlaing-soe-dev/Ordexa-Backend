@@ -10,9 +10,9 @@
     "build": "nest build",
     "deploy": "nest deploy",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
-    "start": "nest start --env-file .env",
-    "start:dev": "nest start --watch --env-file .env",
-    "start:debug": "nest start --debug --watch --env-file .env",
+    "start": "nest start --env-file .env --env-file .env.local",
+    "start:dev": "nest start --watch --env-file .env --env-file .env.local",
+    "start:debug": "nest start --debug --watch --env-file .env --env-file .env.local",
     "start:prod": "node dist/main",
     "lint": "oxlint --type-aware src/ test/",
     "test": "vitest run",
@@ -27,7 +27,8 @@
     "test:database": "node --import tsx test/integration/foundation.ts",
     "test:dashboard": "node --import tsx test/integration/dashboard.ts",
     "test:upgrade": "node --import tsx test/integration/upgrade.ts",
-    "test:stack": "node --import tsx test/integration/stack.ts"
+    "test:stack": "node --import tsx test/integration/stack.ts",
+    "check:hosted": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx scripts/check-hosted.ts"
   },
   "dependencies": {
     "@clerk/backend": "^3.39.1",

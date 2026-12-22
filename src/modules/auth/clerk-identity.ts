@@ -1,3 +1,4 @@
+import { authorizedParties as readOrigins } from '../../config/env.validation.js';
 import { createClerkClient, verifyToken } from '@clerk/backend';
 import {
   Injectable,
@@ -41,11 +42,13 @@ export class ClerkIdentity {
 
   async verify(token: string): Promise<Identity> {
     const secretKey = process.env.CLERK_SECRET_KEY;
-    const authorizedParties = process.env.CLERK_AUTHORIZED_PARTIES?.split(',')
-      .map((x) => x.trim())
-      .filter(Boolean);
-    if (!secretKey || !authorizedParties?.length)
+    if (!secretKey) throw new ServiceUnavailableException();
+    let authorizedParties: string[];
+    try {
+      authorizedParties = readOrigins();
+    } catch {
       throw new ServiceUnavailableException();
+    }
     const claims = await verifyToken(token, {
       secretKey,
       authorizedParties,

@@ -19,12 +19,12 @@ export class AiJobsService {
       const limit = await tx.aiUsageLimit.findUnique({
         where: { businessId: input.businessId },
       });
-      const period = await tx.aiUsagePeriod.upsert({
-        where: { businessId_month: { businessId: input.businessId, month } },
-        create: { businessId: input.businessId, month, requestsUsed: 0 },
-        update: {},
+      assertAiUsageAllowed(limit, 0);
+      // The first two requests of a month can arrive before either insert commits.
+      await tx.aiUsagePeriod.createMany({
+        data: [{ businessId: input.businessId, month, requestsUsed: 0 }],
+        skipDuplicates: true,
       });
-      assertAiUsageAllowed(limit, period.requestsUsed);
       const monthlyRequestLimit = limit?.monthlyRequestLimit ?? 0;
 
       const reserved = await tx.aiUsagePeriod.updateMany({
@@ -56,10 +56,14 @@ export class AiJobsService {
     });
   }
 
-  async claimNext(feature?: AiFeature) {
+  async claimNext(feature?: AiFeature, businessId?: string) {
     return this.db.$transaction(async (tx) => {
       const job = await tx.aiJob.findFirst({
-        where: { status: 'QUEUED', ...(feature ? { feature } : {}) },
+        where: {
+          status: 'QUEUED',
+          ...(businessId ? { businessId } : {}),
+          ...(feature ? { feature } : {}),
+        },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         select: { id: true, businessId: true },
       });

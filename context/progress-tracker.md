@@ -49,3 +49,9 @@ Prisma schema validation/generation, backend typecheck, Nest build and Oxlint pa
 Local checks passed for type checking, lint, build, 51 Vitest cases, 3 HTTP cases, seeded foundation with zero Prisma drift, upgrade, 10,000-order dashboard and the new PostgreSQL suite with Chrome. Ten previous TODO-only files are consolidated in the database suite. One Telegram checkout TODO remains. The webhook accepts receipts only. A pg concurrent-query deprecation warning remains.
 
 Verified the new organization ID field and admin trigger context against five migrations. The session, health and previously published workspace routes are documented in OpenAPI. Full CRUD and admin contract coverage remains incomplete. Live Clerk and hosted Supabase runtime-role verification remain pending. No production changes.
+
+## 2026-12-22 — Hosted integration preparation
+
+64 Vitest cases, 3 HTTP cases, lint, typecheck, build and the local PostgreSQL/Chrome stack passed. One Telegram checkout TODO remains. The API now validates Clerk settings on startup. Local development scripts load ignored .env.local. Marketing and Telegram roles follow AUTHORIZATION.md. Simultaneous first-month requests now create one period and enforce the last available AI quota slot. A local provider failure was simulated without external calls.
+
+The hosted preflight reported BLOCKED for configuration, Clerk access, migration history and runtime permissions. The read-only queries were exercised against local PostgreSQL and rejected the elevated test role as intended. Both MCP login attempts failed during OAuth discovery. No remote schema, account or deployment was changed.

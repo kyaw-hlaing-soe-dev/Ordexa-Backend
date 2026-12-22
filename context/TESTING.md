@@ -39,3 +39,9 @@ ORDEXA_BROWSER_TEST="$PWD/../all-in-one-management-frontend/tests/stack/local.mj
 ```
 
 This starts a loopback API and Vite on 127.0.0.1 port 5195. The browser receives ephemeral owner and administrator identities. Test-only identity injection is confined to the test modules. Run separately with development Clerk accounts before release.
+
+## Development Supabase preflight
+
+Run `npm run check:hosted` with APP_ENV=development, CLERK_SECRET_KEY, CLERK_AUTHORIZED_PARTIES, SUPABASE_URL, DATABASE_URL and DIRECT_URL. Keep secrets outside Git. The script accepts the standard Supabase direct hostname or a Supavisor pooler username ending in the project reference. Use sslmode=verify-full and configure trusted CA certificates. Keep migration credentials out of the deployed API process.
+
+The check reads Clerk user count without printing it, verifies successful Prisma migration checksums and inspects table privileges with the runtime connection. It expects the restricted privileged backend role described in DEPLOYMENT.md and rejects superusers, schema creators and table owners. It never migrates a project or proves a browser session. Verify the target and backups separately before deployment.
