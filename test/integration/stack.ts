@@ -1,3 +1,8 @@
+import {
+  MarketingAnalystModule,
+  MarketingAnalystService,
+} from '../../src/modules/marketing-analyst/index.js';
+import { AiJobsService } from '../../src/modules/ai-usage/index.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { UnauthorizedException } from '@nestjs/common';
@@ -31,11 +36,13 @@ const secret = randomUUID();
 process.env.TELEGRAM_WEBHOOK_SECRET = secret;
 let adminSubject = 'admin' + run;
 let browserMode = false;
+const staffToken = randomUUID();
 const ownerToken = randomUUID();
 const adminToken = randomUUID();
 const moduleRef = await Test.createTestingModule({
   imports: [
     MembershipsModule,
+    MarketingAnalystModule,
     InventoryModule,
     OrdersModule,
     CustomersModule,
@@ -52,6 +59,7 @@ const moduleRef = await Test.createTestingModule({
     verify: async (token: string) => {
       if (browserMode) {
         if (token === ownerToken) token = 'owner';
+        else if (token === staffToken) token = 'staff';
         else if (token === adminToken) token = 'admin-mfa';
         else throw new UnauthorizedException();
       }
@@ -164,7 +172,18 @@ try {
     await read(path, 'other').expect(403);
     await read(path).expect(200);
   }
-  await read('/members', 'manager').expect(403);
+  for (const actor of ['manager', 'staff']) {
+    for (const path of [
+      '/members',
+      '/sales-assistant/configuration',
+      '/marketing-planner/plans',
+    ])
+      await read(path, actor).expect(403);
+  }
+  await read('/performance', 'staff').expect(403);
+  await read('/performance', 'manager').expect(200);
+  await write('/products', {}, randomUUID(), 'other').expect(400);
+
   await read('/orders', 'staff').expect(403);
   await read('/products', 'staff').expect(200);
   const owner = 'Bearer owner';
@@ -210,6 +229,7 @@ try {
     price: '25000',
     reorder: 2,
   };
+  await write('/products', product, randomUUID(), 'other').expect(403);
   await write('/products', product, randomUUID(), 'staff').expect(403);
   await write('/products', product, randomUUID(), 'manager').expect(201);
   const variantId: string = (await read('/products')).body.data[0].id;
@@ -395,8 +415,38 @@ try {
   await api
     .patch(admin + '/businesses/' + shop + '/ai-limits')
     .set('Authorization', mfa)
-    .send({ enabled: true, monthlyRequestLimit: 25 })
+    .send({ enabled: true, monthlyRequestLimit: 1 })
     .expect(200);
+  const analyst = app.get(MarketingAnalystService);
+  const queue = (role: 'OWNER' | 'STAFF') =>
+    analyst.queueResearch(
+      {
+        subject: role.toLowerCase() + run,
+        organization: 'a' + run,
+        shopRole: role,
+      },
+      shop,
+      { product: 'test' },
+    );
+  await assert.rejects(queue('STAFF'), { status: 403 });
+  const attempts = await Promise.allSettled([queue('OWNER'), queue('OWNER')]);
+  assert.equal(attempts.filter((r) => r.status === 'fulfilled').length, 1);
+  assert.equal(
+    attempts.find((r) => r.status === 'rejected')?.reason.status,
+    429,
+  );
+  const job = await db.aiJob.findFirstOrThrow({ where: { businessId: shop } });
+  assert.equal(job.status, 'QUEUED');
+  const jobs = app.get(AiJobsService);
+  const claimed = await jobs.claimNext('MARKETING_ANALYST', shop);
+  assert.equal(claimed?.id, job.id);
+  await assert.rejects(jobs.complete(randomUUID(), job.id, { fixture: true }), {
+    status: 409,
+  });
+  await jobs.fail(shop, job.id, 'PROVIDER_UNAVAILABLE');
+  await assert.rejects(jobs.complete(shop, job.id, { fixture: true }), {
+    status: 409,
+  });
   const settings = (
     await api.get(admin + '/settings').set('Authorization', mfa)
   ).body.data;
@@ -419,6 +469,7 @@ try {
           ORDEXA_STACK_API: await app.getUrl(),
           ORDEXA_ORG: 'a' + run,
           ORDEXA_OWNER_TOKEN: ownerToken,
+          ORDEXA_STAFF_TOKEN: staffToken,
           ORDEXA_ADMIN_TOKEN: adminToken,
         },
         timeout: 120000,
