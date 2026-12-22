@@ -62,7 +62,12 @@ export class AdminService {
   }
 
   activateUser(adminId: string, userId: string) {
-    return this.repository.setUserStatus(adminId, userId, 'ACTIVE', '');
+    return this.repository.setUserStatus(
+      adminId,
+      userId,
+      'ACTIVE',
+      'Reactivated by Super Admin',
+    );
   }
 
   suspendBusiness(adminId: string, businessId: string, reason: string) {
@@ -75,7 +80,12 @@ export class AdminService {
   }
 
   activateBusiness(adminId: string, businessId: string) {
-    return this.repository.setBusinessStatus(adminId, businessId, 'ACTIVE', '');
+    return this.repository.setBusinessStatus(
+      adminId,
+      businessId,
+      'ACTIVE',
+      'Reactivated by Super Admin',
+    );
   }
 
   grantAdministrator(adminId: string, userId: string) {
