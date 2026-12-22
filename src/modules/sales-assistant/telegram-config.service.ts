@@ -43,7 +43,8 @@ export class TelegramConfigService {
 
   async configuration(identity: ShopIdentity, businessId: string) {
     const config = await this.db.$transaction(async (tx) => {
-      await requireShopMember(tx, identity, businessId);
+      const member = await requireShopMember(tx, identity, businessId);
+      if (member.role !== 'OWNER') throw new ForbiddenException();
       return tx.telegramConfiguration.findUnique({
         where: { businessId },
         select: { enabled: true, botUsername: true, updatedAt: true },

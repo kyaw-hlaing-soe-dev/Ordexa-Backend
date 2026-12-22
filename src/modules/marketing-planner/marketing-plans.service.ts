@@ -32,7 +32,8 @@ export class MarketingPlansService {
 
   list(identity: ShopIdentity, businessId: string) {
     return this.db.$transaction(async (tx) => {
-      await requireShopMember(tx, identity, businessId);
+      const member = await requireShopMember(tx, identity, businessId);
+      this.requireOwner(member.role);
       return tx.savedMarketingPlan.findMany({
         where: { businessId },
         orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
@@ -44,7 +45,7 @@ export class MarketingPlansService {
   create(identity: ShopIdentity, businessId: string, input: PlanInput) {
     return this.db.$transaction(async (tx) => {
       const member = await requireShopMember(tx, identity, businessId);
-      this.requireEditor(member.role);
+      this.requireOwner(member.role);
       return tx.savedMarketingPlan.create({
         data: {
           businessId,
@@ -66,7 +67,7 @@ export class MarketingPlansService {
   ) {
     return this.db.$transaction(async (tx) => {
       const member = await requireShopMember(tx, identity, businessId);
-      this.requireEditor(member.role);
+      this.requireOwner(member.role);
       const plan = await tx.savedMarketingPlan.findUnique({
         where: { businessId_id: { businessId, id: planId } },
         select: { status: true },
@@ -91,7 +92,7 @@ export class MarketingPlansService {
   async delete(identity: ShopIdentity, businessId: string, planId: string) {
     await this.db.$transaction(async (tx) => {
       const member = await requireShopMember(tx, identity, businessId);
-      this.requireEditor(member.role);
+      this.requireOwner(member.role);
       const plan = await tx.savedMarketingPlan.findUnique({
         where: { businessId_id: { businessId, id: planId } },
         select: { status: true },
@@ -107,10 +108,8 @@ export class MarketingPlansService {
     });
   }
 
-  private requireEditor(role: string) {
-    if (role !== 'OWNER' && role !== 'MANAGER')
-      throw new ForbiddenException(
-        'Only an owner or manager can change plans.',
-      );
+  private requireOwner(role: string) {
+    if (role !== 'OWNER')
+      throw new ForbiddenException('Only the shop owner can access plans.');
   }
 }

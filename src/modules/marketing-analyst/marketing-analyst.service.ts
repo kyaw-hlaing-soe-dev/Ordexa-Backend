@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, ForbiddenException } from '@nestjs/common';
 import type { AiFeature, Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { AiJobsService } from '../ai-usage/index.js';
@@ -19,6 +19,7 @@ export class MarketingAnalystService {
     const member = await this.db.$transaction((tx) =>
       requireShopMember(tx, identity, businessId),
     );
+    if (member.role === 'STAFF') throw new ForbiddenException();
     return this.jobs.enqueue({
       businessId,
       requestedBy: member.id,

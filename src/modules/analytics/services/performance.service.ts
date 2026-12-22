@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import { PrismaService } from '../../../infrastructure/database/prisma.service.js';
 import {
@@ -44,7 +44,8 @@ export class PerformanceService {
     period: PerformancePeriodKey,
   ) {
     const snapshot = await this.db.$transaction(async (tx) => {
-      await requireShopMember(tx, identity, businessId);
+      const member = await requireShopMember(tx, identity, businessId);
+      if (member.role === 'STAFF') throw new ForbiddenException();
       return tx.performanceSnapshot.findFirst({
         where: { businessId, period: performancePeriodMap[period] },
         orderBy: [{ observedAt: 'desc' }, { id: 'asc' }],
