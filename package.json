@@ -26,7 +26,8 @@
     "postinstall": "prisma generate",
     "test:database": "node --import tsx test/integration/foundation.ts",
     "test:dashboard": "node --import tsx test/integration/dashboard.ts",
-    "test:upgrade": "node --import tsx test/integration/upgrade.ts"
+    "test:upgrade": "node --import tsx test/integration/upgrade.ts",
+    "test:stack": "node --import tsx test/integration/stack.ts"
   },
   "dependencies": {
     "@clerk/backend": "^3.39.1",

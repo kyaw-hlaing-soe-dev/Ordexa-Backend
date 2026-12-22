@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        database: [ordexa_test, ordexa_upgrade, ordexa_dashboard]
+        database: [ordexa_test, ordexa_upgrade, ordexa_dashboard, ordexa_stack]
     services:
       postgres:
         image: postgres:17-bookworm
@@ -56,5 +56,9 @@ jobs:
         run: |
           npx prisma migrate deploy
           npm run test:dashboard
+      - if: matrix.database == 'ordexa_stack'
+        run: |
+          npx prisma migrate deploy
+          npm run test:stack
       - if: matrix.database == 'ordexa_upgrade'
         run: npm run test:upgrade
