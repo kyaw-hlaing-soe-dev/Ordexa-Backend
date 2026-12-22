@@ -43,3 +43,9 @@ Prisma schema validation/generation, backend typecheck, Nest build and Oxlint pa
 - Add platform-admin quota controls, a durable worker and output/evidence persistence before enabling AI use. Decide request/retention policy and validate source provenance.
 - Configure and verify Telegram bot ownership/webhook registration before processing customer updates. Current webhook receipts do not retain payloads or create conversations/orders.
 - Add a provider import/sync flow and verify it before representing imported performance metrics as provider-backed. Current route returns no data until snapshots are imported and always marks values unverified.
+
+## 2026-12-22 — Stack verification
+
+Local checks passed for type checking, lint, build, 51 Vitest cases, 3 HTTP cases, seeded foundation with zero Prisma drift, upgrade, 10,000-order dashboard and the new PostgreSQL suite with Chrome. Ten previous TODO-only files are consolidated in the database suite. One Telegram checkout TODO remains. The webhook accepts receipts only. A pg concurrent-query deprecation warning remains.
+
+Verified the new organization ID field and admin trigger context against five migrations. The session, health and previously published workspace routes are documented in OpenAPI. Full CRUD and admin contract coverage remains incomplete. Live Clerk and hosted Supabase runtime-role verification remain pending. No production changes.

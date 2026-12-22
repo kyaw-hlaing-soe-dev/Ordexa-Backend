@@ -25,3 +25,17 @@ Use the two PostgreSQL 17 jobs in .github/workflows/ci.yml as the reproducible s
 2. On empty ordexa_upgrade run npm run test:upgrade once. It creates a synthetic auth schema before migration, exercises operator bootstrap and races two revocations. It leaves the fixture for inspection. Never run against a linked project.
 
 The upgrade fixture represents the repository baseline with no previous application migrations. Repeat against an approved clone for any legacy application data. Policy tests operate on trusted inputs. HTTP verification awaits route integration.
+
+## Local end-to-end checks
+
+Create a disposable, empty PostgreSQL database named `ordexa_stack` on 127.0.0.1. Set APP_ENV and NODE_ENV to test and point DATABASE_URL and DIRECT_URL at this database without query parameters. Run `npx prisma migrate deploy` and `npm run test:stack`. CI runs this separately from the foundation, upgrade and dashboard databases. Each run adds isolated fictional shops and keeps their history for inspection.
+
+The suite runs Nest controllers, guards, services, Prisma and SQL triggers. Only the Clerk identity boundary is replaced. It covers authenticated synchronization, role restrictions, other-shop denial, customer CRUD and CSV, inventory movements, checkout replay, order transitions and rollback, dashboard redaction, marketing drafts, Telegram delivery deduplication, MFA checks, administrator actions, limits and settings.
+
+To include the Chrome checks with the sibling frontend installed, run the following from the backend repository with those same test variables.
+
+```sh
+ORDEXA_BROWSER_TEST="$PWD/../all-in-one-management-frontend/tests/stack/local.mjs" npm run test:stack
+```
+
+This starts a loopback API and Vite on 127.0.0.1 port 5195. The browser receives ephemeral owner and administrator identities. Test-only identity injection is confined to the test modules. Run separately with development Clerk accounts before release.

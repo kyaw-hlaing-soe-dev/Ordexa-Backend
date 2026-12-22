@@ -90,6 +90,7 @@ export class WorkspaceService {
       timezone: 'Asia/Yangon',
       language: 'my',
       slug: membership.businessId,
+      organizationId: membership.business.clerkOrgId,
     }));
     return {
       data: {

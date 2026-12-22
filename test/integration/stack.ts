@@ -1,0 +1,432 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { UnauthorizedException } from '@nestjs/common';
+import { seedAdmin } from '../../prisma/seeds/admin.seed.js';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import { PrismaService } from '../../src/infrastructure/database/prisma.service.js';
+import { ClerkIdentity } from '../../src/modules/auth/index.js';
+import { MembershipsModule } from '../../src/modules/memberships/index.js';
+import { InventoryModule } from '../../src/modules/inventory/index.js';
+import { OrdersModule } from '../../src/modules/orders/index.js';
+import { CustomersModule } from '../../src/modules/customers/index.js';
+import { BusinessProfileModule } from '../../src/modules/business-profile/index.js';
+import { AnalyticsModule } from '../../src/modules/analytics/index.js';
+import { AdminModule } from '../../src/modules/admin/index.js';
+import { MarketingPlannerModule } from '../../src/modules/marketing-planner/index.js';
+import { SalesAssistantModule } from '../../src/modules/sales-assistant/index.js';
+import { HealthModule } from '../../src/modules/health/index.js';
+const url = new URL(process.env.DATABASE_URL ?? '');
+assert(
+  process.env.APP_ENV === 'test' &&
+    process.env.NODE_ENV !== 'production' &&
+    url.hostname === '127.0.0.1' &&
+    url.pathname === '/ordexa_stack' &&
+    !url.search,
+);
+const run = randomUUID();
+const secret = randomUUID();
+process.env.TELEGRAM_WEBHOOK_SECRET = secret;
+let adminSubject = 'admin' + run;
+let browserMode = false;
+const ownerToken = randomUUID();
+const adminToken = randomUUID();
+const moduleRef = await Test.createTestingModule({
+  imports: [
+    MembershipsModule,
+    InventoryModule,
+    OrdersModule,
+    CustomersModule,
+    BusinessProfileModule,
+    AnalyticsModule,
+    AdminModule,
+    MarketingPlannerModule,
+    SalesAssistantModule,
+    HealthModule,
+  ],
+})
+  .overrideProvider(ClerkIdentity)
+  .useValue({
+    verify: async (token: string) => {
+      if (browserMode) {
+        if (token === ownerToken) token = 'owner';
+        else if (token === adminToken) token = 'admin-mfa';
+        else throw new UnauthorizedException();
+      }
+      return {
+        subject: token.startsWith('admin') ? adminSubject : token + run,
+        organization: token.startsWith('admin')
+          ? undefined
+          : (token === 'other' ? 'b' : 'a') + run,
+        secondFactor: token === 'admin-mfa',
+      };
+    },
+    profile: async (subject: string) => ({
+      email: subject + '@example.test',
+      emailVerified: true,
+      displayName: 'Test',
+    }),
+    membership: async (subject: string) => ({
+      name: 'စမ်းသပ်ဆိုင်',
+      role: subject.startsWith('staff')
+        ? 'STAFF'
+        : subject.startsWith('manager')
+          ? 'MANAGER'
+          : 'OWNER',
+    }),
+  })
+  .compile();
+const app = moduleRef.createNestApplication();
+await app.init();
+const db = app.get(PrismaService);
+const api = request(app.getHttpServer());
+const root = '/api/v1';
+const sync = (token: string) =>
+  api
+    .post(root + '/auth/sync')
+    .set('Authorization', 'Bearer ' + token)
+    .expect(201);
+try {
+  await api.get('/health/live').expect(200);
+  await api.get('/health/ready').expect(200);
+  await api.get(root + '/auth/me').expect(401);
+  const shop: string = (await sync('owner')).body.data.businesses[0].id;
+  assert.equal((await sync('owner')).body.data.businesses[0].id, shop);
+  for (const token of ['other', 'manager', 'staff']) await sync(token);
+  assert.equal(
+    (await sync('owner')).body.data.businesses[0].organizationId,
+    'a' + run,
+  );
+  await db.$transaction(seedAdmin);
+  const fixture = { authId: '00000000-0000-4000-8000-000000000001' };
+  const existing = await db.user.findUniqueOrThrow({ where: fixture });
+  if (existing.clerkId) adminSubject = existing.clerkId;
+  else
+    await db.user.update({
+      where: { authId: '00000000-0000-4000-8000-000000000001' },
+      data: { clerkId: 'admin' + run },
+    });
+  const admin = root + '/admin';
+  await api
+    .get(admin + '/me')
+    .set('Authorization', 'Bearer admin')
+    .expect(403);
+  for (const page of [
+    'me',
+    'dashboard',
+    'users',
+    'businesses',
+    'memberships',
+    'administrators',
+    'audit-logs',
+    'settings',
+    'ai-usage',
+  ]) {
+    await api
+      .get(admin + '/' + page)
+      .set('Authorization', 'Bearer admin-mfa')
+      .expect(200);
+  }
+  const base = root + '/businesses/' + shop;
+  const read = (path: string, token = 'owner') =>
+    api.get(base + path).set('Authorization', 'Bearer ' + token);
+  const write = (
+    path: string,
+    body: object = {},
+    key: string = randomUUID(),
+    token = 'owner',
+  ) =>
+    api
+      .post(base + path)
+      .set('Authorization', 'Bearer ' + token)
+      .set('Idempotency-Key', key)
+      .send(body);
+  await api
+    .get(root + '/admin/me')
+    .set('Authorization', 'Bearer owner')
+    .expect(403);
+  for (const path of [
+    '/products',
+    '/inventory',
+    '/inventory/movements',
+    '/orders',
+    '/customers',
+    '/profile',
+    '/members',
+    '/marketing-planner/plans',
+    '/sales-assistant/configuration',
+    '/dashboard',
+    '/performance',
+  ]) {
+    console.log('Checking', path);
+    await read(path, 'other').expect(403);
+    await read(path).expect(200);
+  }
+  await read('/members', 'manager').expect(403);
+  await read('/orders', 'staff').expect(403);
+  await read('/products', 'staff').expect(200);
+  const owner = 'Bearer owner';
+  const customer = (
+    await write('/customers', {
+      name: 'Test customer',
+      phone: '090010000',
+      address: 'Yangon',
+    }).expect(201)
+  ).body.data;
+  const customerPath = '/customers/' + customer.id;
+  await read(customerPath).expect(200);
+  await api
+    .patch(base + customerPath)
+    .set('Authorization', owner)
+    .set('Idempotency-Key', randomUUID())
+    .send({ name: 'Updated customer' })
+    .expect(200);
+  assert.match(
+    (await read('/customers/export.csv').expect(200)).text,
+    /Updated customer/,
+  );
+  await api
+    .delete(base + customerPath)
+    .set('Authorization', owner)
+    .expect(200);
+  await read(customerPath).expect(404);
+  const plans = '/marketing-planner/plans';
+  const draft = { title: 'Test draft', payload: { notes: 'Test' } };
+  const plan = (await write(plans, draft).expect(201)).body.data;
+  const planPath = base + plans + '/' + plan.id;
+  await api
+    .patch(planPath)
+    .set('Authorization', owner)
+    .send({ ...draft, title: 'Updated' })
+    .expect(200);
+  assert.equal((await read(plans)).body.data[0].title, 'Updated');
+  await api.delete(planPath).set('Authorization', owner).expect(204);
+  const product = {
+    name: 'တီရှပ်',
+    sku: 'TEE',
+    stock: 10,
+    price: '25000',
+    reorder: 2,
+  };
+  await write('/products', product, randomUUID(), 'staff').expect(403);
+  await write('/products', product, randomUUID(), 'manager').expect(201);
+  const variantId: string = (await read('/products')).body.data[0].id;
+  const where = { businessId: shop, variantId };
+  const stock = async () =>
+    (await db.inventory.findFirstOrThrow({ where })).available;
+  assert.equal(await stock(), 10);
+  const checkout = (
+    quantity: number,
+    key: string = randomUUID(),
+    additional: { productId: string; quantity: number }[] = [],
+  ) =>
+    write(
+      '/orders',
+      {
+        customerName: 'Test',
+        phone: '090000000',
+        deliveryAddress: 'Yangon',
+        paymentMethod: 'Cash on Delivery',
+        paymentStatus: 'COD',
+        discount: 0,
+        deliveryFee: 0,
+        items: [{ productId: variantId, quantity }, ...additional],
+      },
+      key,
+      'staff',
+    );
+  const key = randomUUID();
+  const [a, b] = await Promise.all([
+    checkout(2, key).expect(201),
+    checkout(2, key).expect(201),
+  ]);
+  const id: string = a.body.data.id;
+  assert.equal(id, b.body.data.id);
+  assert.equal(a.body.data.subtotal, '50000');
+  await checkout(3, key).expect(409);
+  assert.equal(await db.order.count({ where: { businessId: shop } }), 1);
+  const action = (order: string, status: string) =>
+    write('/orders/' + order + '/' + status);
+  await action(id, 'deliver').expect(409);
+  await action(id, 'confirm').expect(200);
+  await action(id, 'confirm').expect(200);
+  assert.equal(await stock(), 8);
+  for (const status of ['pack', 'deliver'])
+    await action(id, status).expect(200);
+  assert.equal(
+    (await read('/orders/' + id)).body.data.orderStatus,
+    'Delivered',
+  );
+  assert.equal(
+    (await read('/dashboard').expect(200)).body.data.summary.sales,
+    '50000',
+  );
+  assert.equal(
+    (await read('/dashboard', 'staff').expect(200)).body.data.summary.sales,
+    null,
+  );
+  const cancelled = (await checkout(1).expect(201)).body.data.id;
+  await action(cancelled, 'confirm').expect(200);
+  assert.equal(await stock(), 7);
+  await action(cancelled, 'cancel').expect(200);
+  const count = await db.stockMovement.count({ where });
+  await action(cancelled, 'cancel').expect(200);
+  assert.equal(await db.stockMovement.count({ where }), count);
+  assert.equal(await stock(), 8);
+  // Verify cancellations and inventory history through the public API as well as Prisma.
+  const history = (await read('/inventory/movements').expect(200)).body.data;
+  assert.equal(history.length, count);
+  assert.equal(
+    history.filter((m: { orderId: string }) => m.orderId === cancelled).length,
+    2,
+  );
+  // A failed second line must roll back stock, history and the order state together.
+  await write('/products', { ...product, sku: 'ZERO', stock: 0 }).expect(201);
+  const empty = (await read('/products')).body.data.find(
+    (row: { sku: string }) => row.sku === 'ZERO',
+  );
+  const insufficient = (
+    await checkout(1, randomUUID(), [
+      { productId: empty.id, quantity: 1 },
+    ]).expect(201)
+  ).body.data.id;
+  await action(insufficient, 'confirm').expect(409);
+  const rolledBack = (await read('/orders/' + insufficient).expect(200)).body
+    .data;
+  assert.equal(rolledBack.orderStatus, 'Pending');
+  assert.equal(rolledBack.history.length, 1);
+  assert.equal(await stock(), 8);
+  assert.equal(await db.stockMovement.count({ where }), count);
+  const contenders = await Promise.all([
+    checkout(8).expect(201),
+    checkout(8).expect(201),
+  ]);
+  const results = await Promise.all(
+    contenders.map((r) => action(r.body.data.id, 'confirm')),
+  );
+  assert.deepEqual(
+    results.map((r) => r.status).sort((a, b) => a - b),
+    [200, 409],
+  );
+  assert.equal(await stock(), 0);
+  const loser =
+    contenders[results.findIndex((r) => r.status === 409)].body.data.id;
+  assert.equal(
+    (await read('/orders/' + loser)).body.data.orderStatus,
+    'Pending',
+  );
+  assert.equal(await db.stockMovement.count({ where }), count + 1);
+  // Webhook delivery is receipt-only until Telegram processing is implemented.
+  const hook = () =>
+    api.post(root + '/sales-assistant/webhook').send({ update_id: Date.now() });
+  await hook().expect(401);
+  await hook().set('x-telegram-bot-api-secret-token', secret).expect(503);
+  process.env.TELEGRAM_BUSINESS_ID = shop;
+  process.env.TELEGRAM_BOT_TOKEN = 'local-fixture';
+  await api
+    .patch(base + '/sales-assistant/configuration')
+    .set('Authorization', 'Bearer owner')
+    .send({ enabled: true })
+    .expect(200);
+  const update_id = Date.now();
+  for (const duplicate of [false, true]) {
+    const receipt = await api
+      .post(root + '/sales-assistant/webhook')
+      .set('x-telegram-bot-api-secret-token', secret)
+      .send({ update_id })
+      .expect(202);
+    assert.deepEqual(receipt.body.data, {
+      received: true,
+      duplicate,
+      processed: false,
+    });
+  }
+  for (const action of ['suspend', 'activate']) {
+    await api
+      .post(admin + '/businesses/' + shop + '/' + action)
+      .set('Authorization', 'Bearer admin-mfa')
+      .send({ reason: 'Integration verification' })
+      .expect(201);
+    await read('/products').expect(action === 'suspend' ? 403 : 200);
+  }
+  assert.equal(
+    await db.businessStatusHistory.count({ where: { businessId: shop } }),
+    2,
+  );
+  const logs = await api
+    .get(admin + '/audit-logs')
+    .set('Authorization', 'Bearer admin-mfa')
+    .expect(200);
+  assert.deepEqual(
+    logs.body.data
+      .filter((log: { target: string }) => log.target === shop)
+      .map((log: { action: string }) => log.action),
+    ['activate', 'suspend'],
+  );
+  const userId = (
+    await db.user.findUniqueOrThrow({ where: { clerkId: 'manager' + run } })
+  ).id;
+  const mfa = 'Bearer admin-mfa';
+  await api
+    .post(admin + '/administrators')
+    .set('Authorization', mfa)
+    .send({ userId })
+    .expect(201);
+  await api
+    .patch(admin + '/administrators/' + userId)
+    .set('Authorization', mfa)
+    .send({ action: 'revoke' })
+    .expect(200);
+  await api
+    .patch(admin + '/administrators/' + existing.id)
+    .set('Authorization', mfa)
+    .send({ action: 'revoke' })
+    .expect(409);
+  for (const action of ['suspend', 'activate']) {
+    await api
+      .post(admin + '/users/' + userId + '/' + action)
+      .set('Authorization', mfa)
+      .send({ reason: 'Local test' })
+      .expect(201);
+    await read('/products', 'manager').expect(action === 'suspend' ? 403 : 200);
+  }
+  await api
+    .patch(admin + '/businesses/' + shop + '/ai-limits')
+    .set('Authorization', mfa)
+    .send({ enabled: true, monthlyRequestLimit: 25 })
+    .expect(200);
+  const settings = (
+    await api.get(admin + '/settings').set('Authorization', mfa)
+  ).body.data;
+  await api
+    .patch(admin + '/settings')
+    .set('Authorization', mfa)
+    .send(settings)
+    .expect(200);
+  if (process.env.ORDEXA_BROWSER_TEST) {
+    browserMode = true;
+    await app.listen(0, '127.0.0.1');
+    const { stdout } = await promisify(execFile)(
+      process.execPath,
+      [process.env.ORDEXA_BROWSER_TEST],
+      {
+        env: {
+          PATH: process.env.PATH,
+          HOME: process.env.HOME,
+          TMPDIR: process.env.TMPDIR,
+          ORDEXA_STACK_API: await app.getUrl(),
+          ORDEXA_ORG: 'a' + run,
+          ORDEXA_OWNER_TOKEN: ownerToken,
+          ORDEXA_ADMIN_TOKEN: adminToken,
+        },
+        timeout: 120000,
+      },
+    );
+    console.log(stdout);
+  }
+  console.log('Stack checks passed');
+} finally {
+  await app.close();
+}

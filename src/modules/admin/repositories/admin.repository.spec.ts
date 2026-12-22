@@ -60,6 +60,7 @@ describe('AdminRepository AI reporting', () => {
 
   it('updates and audits the enforced monthly request quota', async () => {
     const tx = {
+      $executeRaw: vi.fn().mockResolvedValue(1),
       platformAdmin: { findFirst: vi.fn().mockResolvedValue({ id: 'admin' }) },
       business: {
         findUnique: vi.fn().mockResolvedValue({ id: 'business-id' }),

@@ -233,6 +233,19 @@ export class AdminRepository {
       take: 500,
       include: { admin: { select: { userId: true } } },
     });
+    const grants = await this.db.platformAdmin.findMany({
+      where: {
+        id: {
+          in: logs.flatMap((log) =>
+            log.resourceType === 'platform_admins' && log.resourceId
+              ? [log.resourceId]
+              : [],
+          ),
+        },
+      },
+      select: { id: true, userId: true },
+    });
+    const targets = new Map(grants.map((g) => [g.id, g.userId]));
     return logs.map((log) => {
       const before = details(log.previousValues);
       const after = details(log.newValues);
@@ -246,14 +259,26 @@ export class AdminRepository {
       return {
         id: log.id,
         actor: log.admin.userId,
-        target: log.resourceId ?? 'platform',
-        kind:
-          log.resourceType === 'user'
-            ? 'user'
-            : log.resourceType === 'business'
-              ? 'business'
-              : 'platform',
-        action: log.action,
+        target:
+          log.resourceType === 'platform_admins'
+            ? (targets.get(log.resourceId ?? '') ?? 'platform')
+            : (log.resourceId ?? 'platform'),
+        kind: ['user', 'users', 'platform_admins'].includes(log.resourceType)
+          ? 'user'
+          : ['business', 'businesses'].includes(log.resourceType)
+            ? 'business'
+            : 'platform',
+        action: ['users', 'businesses'].includes(log.resourceType)
+          ? after.status === 'ACTIVE'
+            ? 'activate'
+            : 'suspend'
+          : log.resourceType === 'platform_admins'
+            ? after.status === 'ACTIVE'
+              ? 'grant'
+              : 'revoke'
+            : log.resourceType === 'platform_settings'
+              ? 'settings'
+              : log.action,
         at: log.createdAt.toISOString(),
         success: true,
         reason: log.reason ?? '',
@@ -351,7 +376,7 @@ export class AdminRepository {
   ) {
     return this.db.$transaction(
       async (tx) => {
-        await this.assertActor(tx, adminId);
+        await this.assertActor(tx, adminId, reason);
         const user = await tx.user.findUnique({
           where: { id: userId },
           include: { admin: true },
@@ -369,28 +394,10 @@ export class AdminRepository {
           throw new ConflictException('An active Super Admin must remain');
 
         await tx.user.update({ where: { id: userId }, data: { status } });
-        await tx.accountStatusHistory.create({
-          data: {
-            userId,
-            adminId,
-            previousStatus: user.status,
-            newStatus: status,
-            reason,
-            requestId: randomUUID(),
-          },
-        });
-        await this.audit(tx, {
-          adminId,
-          action: status === 'SUSPENDED' ? 'suspend' : 'activate',
-          resourceType: 'user',
-          resourceId: userId,
-          reason,
-          previousValues: { active: user.status === 'ACTIVE' },
-          newValues: { active: status === 'ACTIVE' },
-        });
+
         return { id: userId, active: status === 'ACTIVE' };
       },
-      { isolationLevel: 'Serializable' },
+      { isolationLevel: 'ReadCommitted' },
     );
   }
 
@@ -401,7 +408,7 @@ export class AdminRepository {
     reason: string,
   ) {
     return this.db.$transaction(async (tx) => {
-      await this.assertActor(tx, adminId);
+      await this.assertActor(tx, adminId, reason);
       const business = await tx.business.findUnique({
         where: { id: businessId },
       });
@@ -412,26 +419,7 @@ export class AdminRepository {
         where: { id: businessId },
         data: { status },
       });
-      await tx.businessStatusHistory.create({
-        data: {
-          businessId,
-          adminId,
-          previousStatus: business.status,
-          newStatus: status,
-          reason,
-          requestId: randomUUID(),
-        },
-      });
-      await this.audit(tx, {
-        adminId,
-        businessId,
-        action: status === 'SUSPENDED' ? 'suspend' : 'activate',
-        resourceType: 'business',
-        resourceId: businessId,
-        reason,
-        previousValues: { active: business.status === 'ACTIVE' },
-        newValues: { active: status === 'ACTIVE' },
-      });
+
       return { id: businessId, active: status === 'ACTIVE' };
     });
   }
@@ -460,14 +448,7 @@ export class AdminRepository {
         : await tx.platformAdmin.create({
             data: { userId, role: 'SUPER_ADMIN', grantedBy: adminId },
           });
-      await this.audit(tx, {
-        adminId,
-        action: 'grant',
-        resourceType: 'administrator',
-        resourceId: userId,
-        previousValues: { role: current?.role ?? null },
-        newValues: { role: admin.role },
-      });
+
       return { user: userId, role: admin.role, active: true };
     });
   }
@@ -490,17 +471,10 @@ export class AdminRepository {
           where: { id: admin.id },
           data: { status: 'SUSPENDED', revokedAt: new Date() },
         });
-        await this.audit(tx, {
-          adminId,
-          action: 'revoke',
-          resourceType: 'administrator',
-          resourceId: userId,
-          previousValues: { role: admin.role },
-          newValues: { role: null },
-        });
+
         return { user: userId, role: admin.role, active: false };
       },
-      { isolationLevel: 'Serializable' },
+      { isolationLevel: 'ReadCommitted' },
     );
   }
 
@@ -524,14 +498,15 @@ export class AdminRepository {
             })
           : defaultSettings;
         if (
-            JSON.stringify(value.defaults) !== JSON.stringify(previous.defaults) ||
-            value.analyst !== previous.analyst ||
-            value.planner !== previous.planner ||
-            value.assistant !== previous.assistant
+          JSON.stringify(value.defaults) !==
+            JSON.stringify(previous.defaults) ||
+          value.analyst !== previous.analyst ||
+          value.planner !== previous.planner ||
+          value.assistant !== previous.assistant
         )
-            throw new BadRequestException(
-              'AI feature-specific defaults are not available.',
-            );
+          throw new BadRequestException(
+            'AI feature-specific defaults are not available.',
+          );
         await tx.platformSetting.create({
           data: {
             key: 'platform',
@@ -539,17 +514,10 @@ export class AdminRepository {
             value: value as PrismaTypes.InputJsonValue,
           },
         });
-        await this.audit(tx, {
-          adminId,
-          action: 'settings',
-          resourceType: 'platform',
-          resourceId: null,
-          previousValues: previous,
-          newValues: value,
-        });
+
         return value;
       },
-      { isolationLevel: 'Serializable' },
+      { isolationLevel: 'ReadCommitted' },
     );
   }
 
@@ -606,7 +574,16 @@ export class AdminRepository {
     );
   }
 
-  private async assertActor(tx: Prisma.TransactionClient, adminId: string) {
+  private async assertActor(
+    tx: Prisma.TransactionClient,
+    adminId: string,
+    reason = '',
+  ) {
+    // Serialize before reading state, using the same lock as the audit triggers.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(7831041)`;
+    await tx.$executeRaw`SELECT set_config('ordexa.admin_id',${adminId},true),
+      set_config('ordexa.request_id',${randomUUID()},true), set_config('ordexa.reason',${reason},true)`;
+
     const grant = await tx.platformAdmin.findFirst({
       where: {
         id: adminId,
