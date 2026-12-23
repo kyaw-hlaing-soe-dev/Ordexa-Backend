@@ -63,3 +63,13 @@ Clerk and Supabase MCP connected. The empty development database received five a
 The Chrome permission matrix passed all 36 results using development Clerk sessions and local Nest against Supabase. A fresh test admin ticket required a second factor and verified TOTP before admin access. Supabase confirmed two shops, five memberships and one development platform admin. A delivered two-unit order matched its customer, 50,000 MMK total, stock delta of -2 and eight remaining units.
 
 Passed 64 backend tests, lint, typecheck and build. Supabase flags policy-free RLS by design since only Nest accesses these tables. Review unindexed foreign keys and unused indexes against representative traffic. Development only. No production deployment, backup restoration test or production identity verification.
+
+## 2026-12-23 — Core release rehearsal
+
+Passed 66 unit tests, three HTTP tests, PostgreSQL integration, typecheck, lint, build, Compose validation and image build. Telegram checkout remains an excluded TODO. The PostgreSQL 17 CI rehearsal passed duplicate seed, foundation, zero drift, 10,000-order dashboard and upgrade tests including competing revocations. Local stack checks covered concurrent stock claims, duplicate commands, rollback, shop isolation and protected administrator changes.
+
+The running API container returned healthy database readiness, allowed the configured origin and omitted CORS approval for a foreign origin. The proxy served deep links and returned 429 above a reduced test rate. Hosted Clerk and Supabase tests confirmed admin MFA, profile writes, four suspension and activation audit updates, membership role changes and cross-shop denial. The dedicated fixtures were returned to active status.
+
+A public-schema age-encrypted export restored into an isolated PostgreSQL 17 container. The second snapshot matched all 33 table counts, six applied migration checksums, 98 constraints, RLS coverage, runtime reads and anonymous denial. The first snapshot preceded creation of the recovery shop. This is a local rehearsal. Provider retention, point-in-time recovery and off-site recovery remain unverified. The hosted orders plan used the business and creation-date index. There is insufficient traffic to justify changing the remaining foreign-key indexes. A pg deprecation warning still originates in the Prisma transaction adapter. Recheck it before upgrading pg.
+
+The new operations document request schemas, authentication and command headers. Response schemas still need domain-level typing. No production changes or external alert configuration.
