@@ -34,4 +34,24 @@ Inspect the target project again and check both Supabase and Prisma migration hi
 
 Before changing populated data, confirm provider backup coverage, restore an encrypted backup to an isolated project, compare object inventory, row counts, grants, constraints and migration checksums, and test identity mapping and tenant isolation. Record restore duration and recovery point. Stop on any differences. A local test restore does not verify Supabase recovery. Baseline existing application tables separately with explicit review.
 
-For a new environment only, run `npm run admin:bootstrap -- <supabase-user-uuid>` in a restricted operator job with DIRECT_URL and read/locking access to auth.users and read access to auth.mfa_factors. Independently verify identity ownership. The command requires a confirmed unbanned identity with a verified factor, serializes bootstrap and refuses existing grant history. No password is provisioned. Require aal2 again on every platform request.
+For a new environment only, run `npm run admin:bootstrap -- <clerk-user-id>` from a restricted operator process with DIRECT_URL and the correct Clerk secret. Verify identity ownership out of band. The script checks the verified primary email, MFA enrollment and account status, serializes bootstrap and refuses existing grant history. Platform endpoints require an active Clerk session with second-factor verification less than 15 minutes old and a current database grant. The legacy Supabase Auth fixture is restricted to the loopback upgrade test.
+
+## Recovery rehearsal
+
+Keep provider backup retention and point-in-time recovery checks separate from application-level export testing. Use `scripts/backup-development.sh` with an age public RECIPIENTS file and a unique ARCHIVE destination. From a restricted operator machine, supply PGHOST, PGPORT, PGDATABASE, PGUSER, PGPASSWORD, PGSSLMODE=verify-full and PGSSLROOTCERT for the session pooler. Use a validated age recipient file and a unique output location. Store the decryption identity separately from the encrypted archive in production.
+
+```bash
+set -eo pipefail
+umask 077
+pg_dump --format=custom --schema=public | age -R "$RECIPIENTS" -o "$ARCHIVE"
+age -d -i "$IDENTITY" "$ARCHIVE" | pg_restore --list
+```
+
+Restore only into a newly provisioned isolated database. Provision matching non-login role names for grants and ownership, including provider roles. Use matching PostgreSQL client tools. Replay the public schema with ownership and privileges in one transaction, handling the pre-existing empty public schema. Never use a destructive restore against the source. Check every table count, migration checksums, constraints, RLS, grants, tenant joins and order totals against the export snapshot. Record duration and recovery point. This export excludes Clerk, provider settings, storage objects and database roles.
+
+## Release checklist
+
+- Supply separate production Clerk and PostgreSQL credentials through the deployment secret store. Limit CLERK_AUTHORIZED_PARTIES to exact public HTTPS origins. Keep Nest on a private network accessible only through the proxy.
+- Require green CI and immutable frontend and backend image digests. Take a verified backup before deploying reviewed migrations from the session connection. Start the API with only the runtime connection.
+- Probe /health/live and /health/ready, then test sign-in, tenant isolation and a deep link over TLS. Record deployed digests. Monitor uptime, readiness, 401/403 and 429 counts, 5xx rates and latency without recording tokens, queries or bodies.
+- On a failed smoke test, revert both image digests if schema-compatible. Stop for recovery review if incompatible. Never automatically reset the database.

@@ -2,13 +2,22 @@ services:
   api:
     build: .
     ports:
-      - "${PORT:-3000}:3000"
+      - "127.0.0.1:${PORT:-3000}:3000"
     environment:
       PORT: 3000
       APP_ENV: ${APP_ENV:-development}
       CLERK_SECRET_KEY: ${CLERK_SECRET_KEY:-}
-      CLERK_AUTHORIZED_PARTIES: ${CLERK_AUTHORIZED_PARTIES:-http://localhost:5173,http://127.0.0.1:5173}
+      CLERK_AUTHORIZED_PARTIES: ${CLERK_AUTHORIZED_PARTIES:-http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080}
       DATABASE_URL: postgresql://shop:${POSTGRES_PASSWORD:-shop_dev}@db:5432/shop
+    networks:
+      default:
+      business-network:
+        aliases: [backend]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health/ready').then(r=>process.exit(r.ok?0:1))"]
+      timeout: 10s
+      interval: 30s
+      retries: 3
     depends_on:
       db:
         condition: service_healthy
@@ -29,3 +38,7 @@ services:
       retries: 10
 volumes:
   shop-data:
+
+networks:
+  business-network:
+    name: business-network
