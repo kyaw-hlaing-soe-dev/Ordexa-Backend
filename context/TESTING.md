@@ -45,3 +45,13 @@ This starts a loopback API and Vite on 127.0.0.1 port 5195. The browser receives
 Run `npm run check:hosted` with APP_ENV=development, CLERK_SECRET_KEY, CLERK_AUTHORIZED_PARTIES, SUPABASE_URL, DATABASE_URL and DIRECT_URL. Keep secrets outside Git. The script accepts the standard Supabase direct hostname or a Supavisor pooler username ending in the project reference. Use sslmode=verify-full and configure trusted CA certificates. Keep migration credentials out of the deployed API process.
 
 The check reads Clerk user count without printing it, verifies successful Prisma migration checksums and inspects table privileges with the runtime connection. It expects the restricted privileged backend role described in DEPLOYMENT.md and rejects superusers, schema creators and table owners. It never migrates a project or proves a browser session. Verify the target and backups separately before deployment.
+
+### Hosted role checks
+
+Run the hosted check in a separate operator process. The development API reads DATABASE_URL from its ignored local environment file. Supply DIRECT_URL only to Prisma and the operator check. Both connections require verified TLS. If using a separate operator file, run the following from the backend checkout, substituting its private path.
+
+```sh
+node --env-file="$HOME/.config/ordexa-dev/migration.env" --env-file=.env.local --env-file=.env --import tsx scripts/check-hosted.ts
+```
+
+The API role bypasses RLS to run tenant-scoped Nest queries, so never expose this connection to the browser. The preflight rejects runtime database or public schema creation, access to Prisma history, and direct application table grants to anon or authenticated. Repeat the browser authorization matrix to test the application boundary. New application tables need explicit runtime grants, RLS and a client privilege review before deployment.
