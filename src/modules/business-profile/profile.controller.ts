@@ -14,42 +14,14 @@ import { randomUUID } from 'node:crypto';
 import { SessionAuthGuard, type SessionRequest } from '../auth/index.js';
 import { ShopService } from '../memberships/index.js';
 import { parse } from '../../common/pipes/parse.js';
-import { z } from 'zod';
-const text = z.string().max(1000);
-const profileSchema = z.strictObject({
-  name: z.string().trim().min(1).max(160),
-  category: z.enum([
-    'fashion',
-    'beauty',
-    'food',
-    'electronics',
-    'home',
-    'other',
-  ]),
-  products: z.array(z.strictObject({ name: z.string().trim().max(180) })).max(200),
-  description: text,
-  logo: z
-    .string()
-    .max(2_800_000)
-    .regex(/^(data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*)?$/),
-  email: text,
-  phone: text,
-  city: text,
-  address: text,
-  facebook: text,
-  tiktok: text,
-  telegram: text,
-});
+import { profileSchema } from './profile.dto.js';
 @Controller('api/v1/businesses/:businessId/profile')
 @UseGuards(SessionAuthGuard)
 export class ProfileController {
   constructor(@Inject(ShopService) private shop: ShopService) {}
   @Get()
   @Header('Cache-Control', 'private, no-store')
-  read(
-    @Param('businessId') businessId: string,
-    @Req() req: SessionRequest,
-  ) {
+  read(@Param('businessId') businessId: string, @Req() req: SessionRequest) {
     return this.shop.run(
       req,
       businessId,
@@ -70,7 +42,10 @@ export class ProfileController {
     return this.shop.run(req, businessId, 'owner', async (tx, actor) => {
       const current = await tx.business.findUnique({
         where: { id: businessId },
-        select: { name: true, profile: { select: { id: true, details: true } } },
+        select: {
+          name: true,
+          profile: { select: { id: true, details: true } },
+        },
       });
       if (!current) throw new NotFoundException();
       await tx.business.update({

@@ -11,18 +11,11 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { z } from 'zod';
+import { memberUpdate } from './member.dto.js';
 import { parse } from '../../common/pipes/parse.js';
 import { SessionAuthGuard, type SessionRequest } from '../auth/index.js';
 import { MembersService } from './services/members.service.js';
 import { WorkspaceService } from './services/workspace.service.js';
-
-const memberUpdate = z
-  .strictObject({
-    role: z.enum(['MANAGER', 'STAFF']).optional(),
-    status: z.enum(['ACTIVE', 'SUSPENDED']).optional(),
-  })
-  .refine((value) => value.role !== undefined || value.status !== undefined);
 
 @Controller('api/v1')
 @UseGuards(SessionAuthGuard)

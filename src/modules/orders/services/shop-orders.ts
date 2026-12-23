@@ -4,7 +4,9 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
-import { z } from 'zod';
+import type { z } from 'zod';
+export { manual } from '../dto/manual.dto.js';
+import { manual } from '../dto/manual.dto.js';
 import { withIdempotency } from '../../../common/idempotency.js';
 import type {
   Prisma,
@@ -21,33 +23,6 @@ const labels = {
   DELIVERED: 'Delivered',
   CANCELLED: 'Cancelled',
 } as const;
-const money = z.int().min(0).max(1e12);
-export const manual = z.object({
-  customerName: z.string().trim().min(1).max(160),
-  phone: z.string().trim().min(5).max(32),
-  deliveryAddress: z.string().max(500),
-  discount: money,
-  deliveryFee: money,
-  notes: z.string().max(1000).optional(),
-  paymentMethod: z.enum([
-    'KPay',
-    'WavePay',
-    'CB Pay',
-    'AYA Pay',
-    'Cash on Delivery',
-    'Bank Transfer',
-  ]),
-  paymentStatus: z.enum(['COD', 'Prepaid']),
-  items: z
-    .array(
-      z.object({
-        productId: z.uuid(),
-        quantity: z.int().positive().max(100000),
-      }),
-    )
-    .min(1)
-    .max(100),
-});
 const include = {
   customer: true,
   items: true,

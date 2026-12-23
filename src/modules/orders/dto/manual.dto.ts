@@ -1,0 +1,28 @@
+import { z } from 'zod';
+const money = z.int().min(0).max(1e12);
+export const manual = z.object({
+  customerName: z.string().trim().min(1).max(160),
+  phone: z.string().trim().min(5).max(32),
+  deliveryAddress: z.string().max(500),
+  discount: money,
+  deliveryFee: money,
+  notes: z.string().max(1000).optional(),
+  paymentMethod: z.enum([
+    'KPay',
+    'WavePay',
+    'CB Pay',
+    'AYA Pay',
+    'Cash on Delivery',
+    'Bank Transfer',
+  ]),
+  paymentStatus: z.enum(['COD', 'Prepaid']),
+  items: z
+    .array(
+      z.object({
+        productId: z.uuid(),
+        quantity: z.int().positive().max(100000),
+      }),
+    )
+    .min(1)
+    .max(100),
+});

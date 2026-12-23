@@ -23,7 +23,7 @@ npx --no-install tsc --noEmit --incremental false
 npm test
 npm run test:e2e
 npm run build
-node scripts/generate-openapi.ts
+node --import tsx scripts/generate-openapi.ts
 git diff --exit-code -- contracts/openapi.json
 ```
 

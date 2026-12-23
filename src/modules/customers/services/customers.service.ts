@@ -31,15 +31,13 @@ export class CustomersService {
         : {}),
     };
     return this.shop.run(req, businessId, 'manage', async (tx) => {
-      const [items, total] = await Promise.all([
-        tx.customer.findMany({
-          where,
-          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-          skip: (filter.page - 1) * filter.pageSize,
-          take: filter.pageSize,
-        }),
-        tx.customer.count({ where }),
-      ]);
+      const items = await tx.customer.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (filter.page - 1) * filter.pageSize,
+        take: filter.pageSize,
+      });
+      const total = await tx.customer.count({ where });
       return { items, page: filter.page, pageSize: filter.pageSize, total };
     });
   }

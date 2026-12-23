@@ -1,0 +1,187 @@
+import { z } from 'zod';
+import * as catalog from '../src/modules/inventory/dto/catalog.dto.js';
+import * as inventory from '../src/modules/inventory/dto/inventory.dto.js';
+import * as customers from '../src/modules/customers/dto/customer.dto.js';
+import { manual } from '../src/modules/orders/dto/manual.dto.js';
+import { profileSchema } from '../src/modules/business-profile/profile.dto.js';
+import { memberUpdate } from '../src/modules/memberships/member.dto.js';
+import { reason, grant, revoke } from '../src/modules/admin/dto/access.dto.js';
+import { platformSettingsSchema } from '../src/modules/admin/dto/admin.dto.js';
+import { idempotencyKeySchema } from '../src/common/pipes/idempotency-key.js';
+
+function schema(input: z.ZodType) {
+  const { $schema: _, ...result } = z.toJSONSchema(input, {
+    target: 'openapi-3.0',
+    io: 'input',
+  });
+  return result;
+}
+const paths: Record<string, Record<string, object>> = {};
+const action = z.enum(['confirm', 'pack', 'deliver', 'cancel']);
+function route(
+  method: 'get' | 'post' | 'patch' | 'delete',
+  path: string,
+  id: string,
+  body?: z.ZodType,
+  status = method === 'post' ? 201 : 200,
+) {
+  const admin = path.startsWith('admin/');
+  const url = '/api/v1/' + (admin ? '' : 'businesses/{businessId}/') + path;
+  const parameters: object[] = Array.from(
+    url.matchAll(/\{(\w+)\}/g),
+    ([, name]) => ({
+      in: 'path',
+      name,
+      required: true,
+      schema: schema(name === 'action' ? action : z.uuid()),
+    }),
+  );
+  if (
+    !admin &&
+    (method === 'patch' || method === 'post') &&
+    !/^(profile|members)/.test(path)
+  )
+    parameters.push({
+      in: 'header',
+      name: 'Idempotency-Key',
+      required: true,
+      schema: schema(path === 'orders' ? z.uuid() : idempotencyKeySchema),
+    });
+  const query =
+    path === 'customers'
+      ? customers.customerListQuerySchema
+      : path.startsWith('inventory')
+        ? inventory.inventoryFilterSchema
+        : null;
+  if (method === 'get' && query)
+    for (const [name, field] of Object.entries(query.shape))
+      parameters.push({ in: 'query', name, schema: schema(field) });
+  const success = path.endsWith('.csv')
+    ? {
+        description: 'Customer export',
+        content: { 'text/csv': { schema: { type: 'string' } } },
+      }
+    : {
+        description: 'Successful response',
+        content: {
+          'application/json': {
+            schema: { type: 'object', additionalProperties: true },
+          },
+        },
+      };
+  const operations = (paths[url] ??= {});
+  operations[method] = {
+    operationId: id,
+    security: [{ bearer: [] }],
+    parameters,
+    ...(body
+      ? {
+          requestBody: {
+            required: true,
+            content: { 'application/json': { schema: schema(body) } },
+          },
+        }
+      : {}),
+    responses: {
+      [status]: success,
+      400: { description: 'Invalid request' },
+      401: { description: 'Invalid session' },
+      403: {
+        description: admin
+          ? 'Administrator and recent MFA required'
+          : 'Insufficient shop access',
+      },
+      404: { description: 'Resource unavailable' },
+      409: { description: 'Conflicting change' },
+      429: { description: 'Rate limited' },
+    },
+  };
+}
+route('get', 'products', 'listProducts');
+route('post', 'products', 'createProduct', catalog.createProductSchema);
+route('get', 'products/categories', 'listCategories');
+route(
+  'post',
+  'products/categories',
+  'createCategory',
+  catalog.createCategorySchema,
+);
+route(
+  'patch',
+  'products/{productId}',
+  'updateProduct',
+  catalog.updateProductSchema,
+);
+route(
+  'post',
+  'products/{productId}/variants',
+  'createVariant',
+  catalog.createVariantSchema,
+);
+route(
+  'patch',
+  'products/{productId}/variants/{variantId}',
+  'updateVariant',
+  catalog.updateVariantSchema,
+);
+route(
+  'post',
+  'products/{variantId}/adjustments',
+  'adjustVariant',
+  catalog.adjustVariantStockSchema,
+  200,
+);
+route('get', 'inventory', 'listInventory');
+route('get', 'inventory/movements', 'listMovements');
+route(
+  'post',
+  'inventory/adjustments',
+  'adjustInventory',
+  inventory.adjustInventorySchema,
+  200,
+);
+route('get', 'warehouses', 'listWarehouses');
+route('post', 'warehouses', 'createWarehouse', inventory.createWarehouseSchema);
+route('get', 'customers', 'listCustomers');
+route('get', 'customers/export.csv', 'exportCustomers');
+route('get', 'customers/{customerId}', 'getCustomer');
+route('post', 'customers', 'createCustomer', customers.createCustomerSchema);
+route(
+  'patch',
+  'customers/{customerId}',
+  'updateCustomer',
+  customers.updateCustomerSchema,
+);
+route('delete', 'customers/{customerId}', 'deleteCustomer');
+route('get', 'orders', 'listOrders');
+route('post', 'orders', 'createOrder', manual);
+route('get', 'orders/{orderId}', 'getOrder');
+route('post', 'orders/{orderId}/{action}', 'transitionOrder', undefined, 200);
+route('get', 'profile', 'getProfile');
+route('patch', 'profile', 'updateProfile', profileSchema);
+route('get', 'members', 'listMembers');
+route('patch', 'members/{memberId}', 'updateMember', memberUpdate);
+for (const [path, id] of Object.entries({
+  me: 'Identity',
+  dashboard: 'Dashboard',
+  users: 'Users',
+  'users/{id}': 'User',
+  businesses: 'Businesses',
+  'businesses/{id}': 'Business',
+  memberships: 'Memberships',
+  administrators: 'Administrators',
+  'audit-logs': 'AuditLogs',
+  settings: 'Settings',
+}))
+  route('get', 'admin/' + path, 'getAdmin' + id);
+for (const [path, id] of Object.entries({
+  users: 'User',
+  businesses: 'Business',
+})) {
+  route('post', 'admin/' + path + '/{id}/suspend', 'suspend' + id, reason);
+  route('post', 'admin/' + path + '/{id}/activate', 'activate' + id);
+}
+route('post', 'admin/administrators', 'grantAdministrator', grant);
+route('patch', 'admin/administrators/{id}', 'revokeAdministrator', revoke);
+route('patch', 'admin/settings', 'updateAdminSettings', platformSettingsSchema);
+export default paths;
