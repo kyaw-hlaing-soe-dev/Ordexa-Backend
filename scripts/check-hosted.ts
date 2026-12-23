@@ -85,8 +85,12 @@ await check('Supabase runtime access and protected tables', () =>
   inspect('DATABASE_URL', async (db) => {
     const [result] = await db.$queryRaw<{ safe: boolean }[]>`
  SELECT NOT has_schema_privilege('public','CREATE')
+ AND NOT has_database_privilege(current_database(),'CREATE')
+ AND NOT has_table_privilege('public._prisma_migrations','SELECT,INSERT,UPDATE,DELETE')
  AND NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname=current_user AND (rolsuper OR rolcreaterole OR rolcreatedb))
  AND bool_and(c.relrowsecurity AND NOT row_security_active(c.oid)
+ AND NOT has_table_privilege('anon',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+ AND NOT has_table_privilege('authenticated',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
  AND has_table_privilege(c.oid,'SELECT') AND NOT has_table_privilege(c.oid,'TRUNCATE')
  AND NOT has_table_privilege(c.oid,'TRIGGER') AND c.relowner<>(SELECT oid FROM pg_roles WHERE rolname=current_user)) AS safe
  FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
