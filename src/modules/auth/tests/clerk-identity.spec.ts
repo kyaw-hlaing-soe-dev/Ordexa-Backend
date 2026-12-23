@@ -95,6 +95,8 @@ describe('ClerkIdentity', () => {
   });
   it.each([
     ['revoked', 'u'],
+    ['expired', 'u'],
+    ['ended', 'u'],
     ['active', 'another'],
   ])('rejects a %s session for %s', async (status, userId) => {
     vi.stubEnv('CLERK_SECRET_KEY', 'test');
