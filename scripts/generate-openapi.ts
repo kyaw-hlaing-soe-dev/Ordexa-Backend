@@ -1,3 +1,4 @@
+import workspacePaths from './workspace-paths.js';
 import { writeFileSync } from 'node:fs';
 
 const text = { type: 'string' };
@@ -217,6 +218,7 @@ const contract = {
     },
   },
   paths: {
+    ...workspacePaths,
     '/health/live': {
       get: { responses: { '200': json('Live', object({ status: text })) } },
     },

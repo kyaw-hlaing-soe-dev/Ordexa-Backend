@@ -11,7 +11,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { z } from 'zod';
+import { reason, grant, revoke } from '../dto/access.dto.js';
 import { parse } from '../../../common/pipes/parse.js';
 import { SessionAuthGuard } from '../../auth/index.js';
 import {
@@ -23,12 +23,6 @@ import {
   type PlatformAdminRequest,
 } from '../guards/platform-admin.guard.js';
 import { AdminService } from '../services/admin.service.js';
-
-const reason = z.strictObject({
-  reason: z.string().trim().min(1).max(200),
-});
-const grant = z.strictObject({ userId: z.uuid() });
-const revoke = z.strictObject({ action: z.literal('revoke') });
 
 @Controller('api/v1/admin')
 @UseGuards(SessionAuthGuard, PlatformAdminGuard)
