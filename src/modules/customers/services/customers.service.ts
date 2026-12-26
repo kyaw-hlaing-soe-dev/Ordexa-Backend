@@ -1,5 +1,5 @@
 import { phoneKey } from '../checkout.js';
-import { customerHistory } from '../../orders/customer-history.js';
+import { customerHistory } from '../repositories/customer-history.js';
 import { correct } from './corrections.js';
 import type { changeSchema, confirmSchema } from '../dto/customer.dto.js';
 import type { z } from 'zod';

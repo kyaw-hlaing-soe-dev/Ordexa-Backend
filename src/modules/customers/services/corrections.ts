@@ -12,7 +12,7 @@ import {
   customerHistory,
   lockHistory,
   reassignOrders,
-} from '../../orders/customer-history.js';
+} from '../repositories/customer-history.js';
 import { addressBook, type changeSchema } from '../dto/customer.dto.js';
 import type { z } from 'zod';
 

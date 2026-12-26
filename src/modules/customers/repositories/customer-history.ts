@@ -1,5 +1,5 @@
 import { ConflictException } from '@nestjs/common';
-import type { Prisma } from '../../generated/prisma/client.js';
+import type { Prisma } from '../../../generated/prisma/client.js';
 import { z } from 'zod';
 type Tx = Prisma.TransactionClient;
 export const historySchema = z.object({
