@@ -69,6 +69,12 @@
   "overrides": {
     "@supabase/server": {
       "@nestjs/common": "$@nestjs/common"
+    },
+    "@prisma/config": {
+      "effect": "3.22.6"
+    },
+    "prisma": {
+      "mysql2": "3.27.0"
     }
   }
 }
