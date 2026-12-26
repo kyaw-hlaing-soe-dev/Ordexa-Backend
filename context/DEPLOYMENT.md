@@ -2,6 +2,14 @@
 
 The current compose.yaml is for local development. It runs api on port 3000 and PostgreSQL 17 on loopback with the shop-data volume. Set private development credentials through local configuration. The image builds on Node 24, prunes dev dependencies and runs as node. The entrypoint currently executes the command directly. The v* workflow uploads an image archive. Production rollout is pending.
 
+## Render API services
+
+`render.yaml` defines separate staging and production Docker web services. Set the Blueprint's repository to this backend repository. Keep auto-deploy disabled so a reviewed release can be promoted deliberately. Render probes `/health/ready`; the application listens on Render's injected `PORT` and refuses startup when the database, Clerk key, or exact authorized origins are missing.
+
+Enter each service's `CLERK_SECRET_KEY`, `DATABASE_URL`, `DIRECT_URL`, `PILOT_BUSINESS_ID`, and `CLERK_AUTHORIZED_PARTIES` as separate Render environment values. Use a test Clerk instance and isolated staging database for staging, and a live Clerk instance and separate production database for production. `CLERK_AUTHORIZED_PARTIES` must contain the exact HTTPS Vercel origin for that service. Do not put secrets in the Blueprint or repository. Set the staging business ID only after provisioning the pilot shop and verify its tenant scope before enabling the service.
+
+The Blueprint does not automate database migrations. Before a release, take and verify the required backup, run the matching migration image once through a controlled operator job, then deploy the API image and check readiness and authenticated smoke flows. Do not direct production traffic to a service until the production Clerk instance, database recovery, migration procedure, alert delivery, and rollback have been verified. These steps still require configured Render and Vercel accounts and real environment values.
+
 ## Proposed production owner
 
 Use Supabase PostgreSQL for production and keep Compose PostgreSQL local. Keep local stacks distinct. Use an Ubuntu VPS with DNS, host Nginx, Let's Encrypt renewal and restricted SSH. Expose HTTPS and the HTTP redirect. Bind application upstreams to loopback or a private network. Route /api/ to api:3000 and other traffic to frontend. Restrict database connections to trusted server and migration jobs. Provision strong runtime credentials outside Git, logs and image layers.
