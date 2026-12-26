@@ -10,6 +10,7 @@ candidate=${1:?Supply a release manifest}
 [[ -n $(find "$BACKUP_PROOF" -type f -mmin -60 -print -quit) ]]
 [[ -x ./authenticated-smoke && -s runtime.env && -s migration.env ]]
 if grep -Eq '^DIRECT_URL=' runtime.env; then exit 2; fi
+[[ -s ./staging-reconcile.mjs && -s "${SMOKE_HEADER_FILE:?}" ]]
 node ./staging-preflight.mjs
 load_pair(){
   local file=$1 field image
@@ -25,10 +26,22 @@ start_pair(){
   curl -fsS --max-time 10 "$PUBLIC_ORIGIN/businesses/$PILOT_BUSINESS_ID/products" >/dev/null &&
   ./authenticated-smoke "$PUBLIC_ORIGIN" "$PILOT_BUSINESS_ID" &&
   curl -fsS --max-time 15 -H "@$SMOKE_HEADER_FILE" "$PUBLIC_ORIGIN/api/v1/businesses/$PILOT_BUSINESS_ID/orders" |
-    node -e 'let s="";process.stdin.on("data",b=>s+=b).on("end",()=>{if(!Array.isArray(JSON.parse(s).data))process.exit(1)})'
+    node -e 'let s="";process.stdin.on("data",b=>s+=b).on("end",()=>{if(!Array.isArray(JSON.parse(s).data))process.exit(1)})' &&
+  node ./staging-reconcile.mjs
 }
 load_pair "$candidate"
 compose --profile migration pull
+# Release the compatibility pair with the expansion-only migration image first.
+# Require an explicit maintenance window before applying the shared-number migration.
+case "${CUSTOMER_RELEASE_PHASE:-}" in
+  expand) [[ "${EXPANSION_MIGRATION_IMAGE:?}" == "$MIGRATION_IMAGE" ]] ;;
+  activate)
+    [[ -s current.images && "${SHARED_PHONE_WRITERS_READY:-}" == yes ]]
+    compose stop web backend
+    ;;
+  steady) [[ -s current.images && "${SHARED_PHONE_WRITERS_READY:-}" == yes ]] ;;
+  *) echo "Choose expand, activate or steady for customer rollout." >&2; exit 2 ;;
+esac
 compose run --rm migrate
 if ! start_pair; then
   echo "Release failed. Rollback requires an explicitly compatible previous pair." >&2
@@ -36,7 +49,7 @@ if ! start_pair; then
     load_pair current.images
     start_pair
   else
-    compose stop web
+    compose stop web backend
   fi
   exit 1
 fi

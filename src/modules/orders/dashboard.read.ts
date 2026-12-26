@@ -55,14 +55,14 @@ export async function recentOrders(
       number: true,
       status: true,
       total: !staff,
-      customer: staff ? false : { select: { name: true } },
+      buyerName: !staff,
     },
   });
   return rows.map((r) => {
     if (r.status === 'CANCELLED') throw new Error('Unexpected order status');
     return {
       id: r.number,
-      customer: staff ? null : r.customer.name,
+      customer: staff ? null : (r.buyerName ?? '—'),
       amount: staff ? null : r.total.toString(),
       status: visibleStatuses[r.status],
     };

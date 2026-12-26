@@ -22,6 +22,45 @@ function schema(input: z.ZodType) {
   });
   return result;
 }
+import { historySchema } from '../src/modules/customers/repositories/customer-history.js';
+const buyer = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  phone: z.string().nullable(),
+  address: z.string().nullable(),
+  createdAt: z.string(),
+  version: z.int(),
+  addresses: customers.addressBook,
+});
+const responseModels: Record<string, z.ZodType> = {
+  lookupOrderContact: customers.contactResult,
+  createCustomer: buyer,
+  updateCustomer: buyer,
+  getCustomer: buyer.extend({
+    history: historySchema,
+    audit: z.array(
+      z.object({
+        action: z.string(),
+        reason: z.string().nullable(),
+        actorId: z.uuid(),
+        createdAt: z.string(),
+        actor: z.object({
+          user: z.object({ displayName: z.string().nullable() }),
+        }),
+      }),
+    ),
+  }),
+  previewCorrection: z.object({
+    preview: z.string(),
+    count: z.int(),
+    net: z.string(),
+    paid: z.string(),
+    combinedCount: z.int(),
+    combinedNet: z.string(),
+    combinedPaid: z.string(),
+  }),
+  correctCustomer: z.object({ id: z.uuid() }),
+};
 const paths: Record<string, Record<string, object>> = {};
 const action = z.enum(['confirm', 'pack', 'deliver', 'cancel']);
 function route(
@@ -45,6 +84,7 @@ function route(
   if (
     !admin &&
     path !== 'orders/contact' &&
+    !path.endsWith('/preview') &&
     (method === 'patch' || method === 'post') &&
     !/^(profile|members)/.test(path)
   )
@@ -60,11 +100,13 @@ function route(
     });
   const query = path.startsWith('sales-overview')
     ? salesQuery
-    : path === 'customers'
-      ? customers.customerListQuerySchema
-      : path.startsWith('inventory')
-        ? inventory.inventoryFilterSchema
-        : null;
+    : path === 'customers/{customerId}' && method === 'get'
+      ? z.object({ page: z.int().positive().optional() })
+      : path === 'customers'
+        ? customers.customerListQuerySchema
+        : path.startsWith('inventory')
+          ? inventory.inventoryFilterSchema
+          : null;
   if (method === 'get' && query)
     for (const [name, field] of Object.entries(query.shape))
       parameters.push({
@@ -84,9 +126,11 @@ function route(
         description: 'Successful response',
         content: {
           'application/json': {
-            schema: path.startsWith('sales-overview')
-              ? schema(z.object({ data: reportSchema }))
-              : { type: 'object', additionalProperties: true },
+            schema: responseModels[id]
+              ? schema(z.object({ data: responseModels[id] }))
+              : path.startsWith('sales-overview')
+                ? schema(z.object({ data: reportSchema }))
+                : { type: 'object', additionalProperties: true },
           },
         },
       };
@@ -166,6 +210,18 @@ route(
 );
 route('get', 'warehouses', 'listWarehouses');
 route('post', 'warehouses', 'createWarehouse', inventory.createWarehouseSchema);
+route(
+  'post',
+  'customers/{customerId}/preview',
+  'previewCorrection',
+  customers.changeSchema,
+);
+route(
+  'post',
+  'customers/{customerId}/correct',
+  'correctCustomer',
+  customers.confirmSchema,
+);
 route('get', 'customers', 'listCustomers');
 route('get', 'customers/export.csv', 'exportCustomers');
 route('get', 'customers/{customerId}', 'getCustomer');
@@ -185,7 +241,7 @@ route(
   'post',
   'orders/contact',
   'lookupOrderContact',
-  z.object({ phone: z.string().trim().min(5).max(32) }),
+  customers.contactQuery,
   200,
 );
 route('get', 'orders/mine', 'myOrders');

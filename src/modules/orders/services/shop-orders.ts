@@ -1,3 +1,4 @@
+import { orderCustomer } from '../../customers/index.js';
 import {
   BadRequestException,
   ConflictException,
@@ -35,7 +36,7 @@ const include = {
       member: { select: { user: { select: { displayName: true } } } },
     },
   },
-  customer: true,
+
   items: true,
   history: {
     orderBy: { createdAt: 'asc' },
@@ -61,8 +62,8 @@ function present(o: Prisma.OrderGetPayload<{ include: typeof include }>) {
       ...e,
       actor: member.user.displayName,
     })),
-    customerName: o.buyerName ?? o.customer.name,
-    phone: o.buyerPhone ?? o.customer.phone,
+    customerName: o.buyerName ?? '—',
+    phone: o.buyerPhone,
     orderNumber: o.number,
     createdAt: o.createdAt,
     deliveryAddress: o.deliveryAddress,
@@ -169,16 +170,7 @@ export async function create(
     total > BigInt(Number.MAX_SAFE_INTEGER)
   )
     throw new BadRequestException();
-  const customer = await tx.customer.upsert({
-    where: { businessId_phone: { businessId, phone: input.phone } },
-    create: {
-      businessId,
-      name: input.customerName,
-      phone: input.phone,
-      address: input.deliveryAddress,
-    },
-    update: {},
-  });
+  const customer = await orderCustomer(tx, businessId, input);
   const order = await tx.order.create({
     data: {
       businessId,

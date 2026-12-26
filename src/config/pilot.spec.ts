@@ -35,3 +35,14 @@ it('exposes read-only reports only for staging orders', () => {
   expect(pilotPolicy(id, true)('POST', path)).toBe(false);
   expect(pilotPolicy(randomUUID(), true)('GET', path)).toBe(false);
 });
+it('restricts customer routes to the designated staging shop', () => {
+  const id = randomUUID(),
+    path = '/api/v1/businesses/' + id + '/customers';
+  expect(pilotPolicy(id)('GET', path)).toBe(false);
+  expect(pilotPolicy(id, true)('GET', path)).toBe(true);
+  expect(
+    pilotPolicy(id, true)('POST', path + '/' + randomUUID() + '/correct'),
+  ).toBe(true);
+  expect(pilotPolicy(id, true)('GET', path + '-other')).toBe(false);
+  expect(pilotPolicy(randomUUID(), true)('GET', path)).toBe(false);
+});
