@@ -30,11 +30,14 @@ async function bootstrap() {
   });
   app.enableCors({
     origin: authorizedParties(),
+    credentials: true,
+    methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
     allowedHeaders: [
       'Authorization',
       'Content-Type',
       'Idempotency-Key',
       'X-Request-Id',
+      'X-CSRF-Token',
     ],
   });
   await app.listen(process.env.PORT ?? 3000);

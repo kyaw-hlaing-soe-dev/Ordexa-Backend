@@ -32,3 +32,7 @@ Prisma declares a client generator and PostgreSQL datasource. The migration dire
 ## Verification
 
 With installed dependencies and Node 26.13.0, npm run lint, TypeScript no-emit and npm run build passed. CI targets Node 24. The only passing Vitest test checks the starter greeting. Eight unit/integration TODOs and six HTTP TODOs executed zero business assertions. A static scan of 140 source TS files resolved 24 local edges with zero cycles. This excludes runtime Nest injection and computed imports. CI has no module dependency gate. Docker image, live database, provider calls, remote branch rules and deployment remain unverified.
+
+## 2026-12-26 update — Telegram intake adapter
+
+Current checks, TODO counts and remaining issues for the Orders-owned `ORDER_INTAKE_PORT` adapter and webhook processing are recorded in [progress-tracker](progress-tracker.md#2026-12-26--telegram-orderintakeport-wiring). Verified `npm run typecheck`, `npm run lint`, `npm run build`, 98 Vitest tests and 3 passing HTTP tests, plus a live local PostgreSQL webhook delivery showing `processed: true`, one `CONFIRMED` order and one `-2` stock movement; temporary fixture rows were removed. Remaining unverified items are real Telegram webhook registration, sender-to-owner authorization, custom catalog-free items, a dedicated bot actor, status notifications and production/hosted database checks.

@@ -4,12 +4,15 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { requireShopMember, type ShopIdentity } from '../memberships/index.js';
+import { TelegramOrderIntakeService } from './services/telegram-order-intake.service.js';
+import type { TelegramReplyOutcome } from './services/telegram-reply.service.js';
 
 const uuidSchema = z.string().uuid();
 const telegramUpdateSchema = z
@@ -39,7 +42,11 @@ export function telegramWebhookSecretMatches(
 
 @Injectable()
 export class TelegramConfigService {
-  constructor(@Inject(PrismaService) private readonly db: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly db: PrismaService,
+    @Inject(TelegramOrderIntakeService)
+    private readonly intake: TelegramOrderIntakeService,
+  ) {}
 
   async configuration(identity: ShopIdentity, businessId: string) {
     const config = await this.db.$transaction(async (tx) => {
@@ -102,6 +109,18 @@ export class TelegramConfigService {
   }
 
   async receiveWebhook(body: unknown) {
+    return (await this.receiveWebhookWithOutcome(body)).data;
+  }
+
+  async receiveWebhookWithOutcome(body: unknown): Promise<{
+    data: {
+      received: true;
+      duplicate: boolean;
+      processed: boolean;
+      orderId?: string;
+    };
+    outcome: TelegramReplyOutcome;
+  }> {
     const businessId = process.env.TELEGRAM_BUSINESS_ID;
     if (!businessId || !uuidSchema.safeParse(businessId).success)
       throw new ServiceUnavailableException(
@@ -124,17 +143,96 @@ export class TelegramConfigService {
       throw new ServiceUnavailableException('Telegram webhook is disabled.');
 
     const kind = updateKinds.find((key) => key in parsed.data) ?? 'unknown';
-    const result = await this.db.telegramWebhookReceipt.createMany({
-      data: [
-        {
-          businessId,
-          updateId: BigInt(parsed.data.update_id),
-          updateType: kind,
-        },
-      ],
-      skipDuplicates: true,
+    const updateId = BigInt(parsed.data.update_id);
+    const update = parsed.data as Record<string, unknown>;
+
+    // Receipt claim commits independently so every delivery stays logged even
+    // when order parsing or stock checks reject the message.
+    const claim = await this.db.$transaction(async (tx) => {
+      const inserted = await tx.telegramWebhookReceipt.createMany({
+        data: [{ businessId, updateId, updateType: kind }],
+        skipDuplicates: true,
+      });
+      const receipt = await tx.telegramWebhookReceipt.findUniqueOrThrow({
+        where: { businessId_updateId: { businessId, updateId } },
+        select: { id: true },
+      });
+      const commandKey = 'telegram:' + receipt.id;
+      if (inserted.count === 0) {
+        // Wait for an in-flight original processing transaction before replying.
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${businessId + ':' + commandKey}, 0))::text`;
+        const order = await tx.order.findUnique({
+          where: { businessId_commandKey: { businessId, commandKey } },
+          select: { id: true },
+        });
+        return { commandKey, duplicate: true, orderId: order?.id ?? null };
+      }
+      return { commandKey, duplicate: false, orderId: null };
     });
-    return { received: true, duplicate: result.count === 0, processed: false };
+
+    if (claim.duplicate) {
+      return {
+        data: {
+          received: true,
+          duplicate: true,
+          processed: Boolean(claim.orderId),
+          ...(claim.orderId ? { orderId: claim.orderId } : {}),
+        },
+        outcome: claim.orderId ? 'DUPLICATE' : 'NO_MESSAGE',
+      };
+    }
+
+    // Confirmation, movements and history commit in one transaction.
+    // External calls (user reply, diagnostic echo) stay outside it in the controller.
+    try {
+      const result = await this.db.$transaction(async (tx) =>
+        this.intake.handleConfirmedPaste(
+          {
+            businessId,
+            senderId: extractSenderId(update, kind),
+            text: extractMessageText(update, kind),
+            confirmed: false,
+            idempotencyKey: claim.commandKey,
+            telegramUpdateId: parsed.data.update_id.toString(),
+          },
+          tx,
+        ),
+      );
+      if (result.ok)
+        return {
+          data: {
+            received: true,
+            duplicate: result.duplicate,
+            processed: true,
+            orderId: result.orderId,
+          },
+          outcome: 'ORDER_CONFIRMED',
+        };
+      return {
+        data: { received: true, duplicate: false, processed: false },
+        outcome: result.code,
+      };
+    } catch (error) {
+      if (error instanceof ConflictException)
+        return {
+          data: { received: true, duplicate: false, processed: false },
+          outcome: 'STOCK_REJECTED',
+        };
+      if (
+        error instanceof BadRequestException ||
+        error instanceof NotFoundException
+      )
+        return {
+          data: { received: true, duplicate: false, processed: false },
+          outcome: 'INVALID_ORDER',
+        };
+      if (error instanceof ServiceUnavailableException)
+        return {
+          data: { received: true, duplicate: false, processed: false },
+          outcome: 'UNAVAILABLE',
+        };
+      throw error;
+    }
   }
 
   private hasCredentialsFor(businessId: string) {
@@ -144,4 +242,31 @@ export class TelegramConfigService {
       process.env.TELEGRAM_BUSINESS_ID === businessId,
     );
   }
+}
+
+function record(update: Record<string, unknown>, key: string) {
+  return update[key] && typeof update[key] === 'object'
+    ? (update[key] as Record<string, unknown>)
+    : null;
+}
+
+function extractMessageText(update: Record<string, unknown>, kind: string) {
+  const direct = record(update, kind);
+  if (!direct) return '';
+  if (typeof direct['text'] === 'string') return direct['text'];
+  if (typeof direct['caption'] === 'string') return direct['caption'];
+  if (kind === 'callback_query' && typeof direct['data'] === 'string')
+    return direct['data'];
+  return '';
+}
+
+function extractSenderId(update: Record<string, unknown>, kind: string) {
+  const direct = record(update, kind);
+  if (!direct) return '0';
+  const from = record(direct, 'from');
+  const chat = record(direct, 'chat');
+  const id = from?.['id'] ?? chat?.['id'];
+  if (typeof id === 'number' && Number.isSafeInteger(id)) return String(id);
+  if (typeof id === 'string' && /^\d+$/.test(id)) return id;
+  return '0';
 }
