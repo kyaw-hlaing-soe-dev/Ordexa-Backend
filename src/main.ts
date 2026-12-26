@@ -1,3 +1,4 @@
+import { pilotPolicy } from './config/pilot.js';
 import { authorizedParties, validateRuntime } from './config/env.validation.js';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { Request, Response, NextFunction } from 'express';
@@ -11,7 +12,12 @@ async function bootstrap() {
   });
   app.disable('x-powered-by');
   app.enableShutdownHooks();
+  const allowed = pilotPolicy(process.env.PILOT_BUSINESS_ID);
   app.use((req: Request, res: Response, next: NextFunction) => {
+    if (!allowed(req.method, req.path)) {
+      res.sendStatus(403);
+      return;
+    }
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'no-referrer');
