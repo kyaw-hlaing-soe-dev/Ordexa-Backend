@@ -8,12 +8,15 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { ClerkIdentity, type Identity } from '../clerk-identity.js';
+import { PrismaService } from '../../../infrastructure/database/prisma.service.js';
+import { isTrialExpired } from '../../memberships/trial.js';
 export type SessionRequest = Request &
   Identity & { shopRole?: 'OWNER' | 'MANAGER' | 'STAFF' };
 @Injectable()
 export class SessionAuthGuard implements CanActivate {
   constructor(
     @Inject(ClerkIdentity) private readonly identity: ClerkIdentity,
+    @Inject(PrismaService) private readonly db: PrismaService,
   ) {}
   async canActivate(context: ExecutionContext) {
     const req = context.switchToHttp().getRequest<SessionRequest>();
@@ -28,6 +31,16 @@ export class SessionAuthGuard implements CanActivate {
         verified.organization,
       );
       if (!member) throw new ForbiddenException();
+      const business = await this.db.business.findFirst({
+        where: { id: req.params.businessId, clerkOrgId: verified.organization },
+        select: { trialEndsAt: true },
+      });
+      if (!business) throw new ForbiddenException();
+      if (isTrialExpired(business.trialEndsAt))
+        throw new ForbiddenException({
+          code: 'TRIAL_EXPIRED',
+          message: 'This shop trial has ended.',
+        });
       req.shopRole = member.role;
     }
     return true;

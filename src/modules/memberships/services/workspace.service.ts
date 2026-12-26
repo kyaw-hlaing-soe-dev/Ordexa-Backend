@@ -91,6 +91,7 @@ export class WorkspaceService {
       language: 'my',
       slug: membership.businessId,
       organizationId: membership.business.clerkOrgId,
+      trialEndsAt: membership.business.trialEndsAt?.toISOString() ?? null,
     }));
     return {
       data: {

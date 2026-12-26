@@ -74,6 +74,10 @@ A public-schema age-encrypted export restored into an isolated PostgreSQL 17 con
 
 The new operations document request schemas, authentication and command headers. Response schemas still need domain-level typing. No production changes or external alert configuration.
 
+## 2026-12-27 — Seven-day shop trial
+
+New shops created when a verified Clerk organization owner syncs receive a server-recorded seven-day trial. The API guard denies business-scoped requests at expiry, while session sync continues to return the expiry so the frontend can show the renewal screen. Added the nullable dates with an additive migration, regenerated Prisma Client and the backend OpenAPI artifact. No tests or local database migration were run. Renewal and payment processing remain manual; production Clerk signup configuration is not available in this workspace.
+
 ## 2026-12-26 — Telegram OrderIntakePort wiring
 
 Replaced the stub intake with an Orders-owned `OrderIntakeAdapter` behind `ORDER_INTAKE_PORT`. `TelegramConfigService.receiveWebhook` claims the `telegram_webhook_receipts` row first, anchors idempotency to `telegram:<receipt-uuid>`, and runs confirmation, history/event and Inventory deduction in one transaction. Catalog variant IDs and SKUs resolve inside that transaction; custom items and unconfirmed messages stay rejected. `TELEGRAM_DIAGNOSTIC_ECHO` stays off by default and the webhook secret header check is unchanged.

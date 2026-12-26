@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../../infrastructure/database/prisma.service.js';
 import type { BusinessRole } from '../../../generated/prisma/client.js';
+import { createTrialDates } from '../trial.js';
 
 export type WorkspaceMembership = {
   name: string;
@@ -58,12 +59,14 @@ export class WorkspaceRepository {
         const flags = settings?.value as
           { registration?: boolean; defaultActive?: boolean } | undefined;
         if (flags?.registration === false) throw new ForbiddenException();
+        const trial = createTrialDates();
         business = await tx.business.upsert({
           where: { clerkOrgId: organization },
           create: {
             clerkOrgId: organization,
             name: membership.name,
             status: flags?.defaultActive === false ? 'SUSPENDED' : 'ACTIVE',
+            ...trial,
           },
           update: {},
         });

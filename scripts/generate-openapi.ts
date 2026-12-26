@@ -189,6 +189,7 @@ const contract = {
           timezone: { ...text, enum: ['Asia/Yangon'] },
           language: { ...text, enum: ['my', 'en'] },
           role: reference('BusinessRole'),
+          trialEndsAt: { ...text, format: 'date-time', nullable: true },
         },
         ['organizationId'],
       ),

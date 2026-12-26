@@ -91,6 +91,8 @@ model Business {
   id                   String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name                 String
   status               AccessStatus             @default(ACTIVE)
+  trialStartedAt       DateTime?                 @map("trial_started_at") @db.Timestamptz(3)
+  trialEndsAt          DateTime?                 @map("trial_ends_at") @db.Timestamptz(3)
   members              BusinessMember[]
   idempotencyCommands  IdempotencyCommand[]
   profile              BusinessProfile?
