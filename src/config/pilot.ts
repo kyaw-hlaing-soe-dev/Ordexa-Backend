@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 // Restrict the pilot to a pre-provisioned shop. Session and membership guards
 // still authorize every request within this surface.
-export function pilotPolicy(raw?: string) {
+export function pilotPolicy(raw?: string, orders = false) {
   if (raw === undefined) return () => true;
   const shop = z.uuid().parse(raw);
   const prefix = '/api/v1/businesses/' + shop + '/';
@@ -21,9 +21,10 @@ export function pilotPolicy(raw?: string) {
     if (method === 'POST' && path === '/api/v1/auth/sync') return true;
     return (
       path.startsWith(prefix) &&
-      /^(products|inventory|warehouses|dashboard)(\/|$)/.test(
-        path.slice(prefix.length),
-      )
+      ((orders && /^orders(\/|$)/.test(path.slice(prefix.length))) ||
+        /^(products|inventory|warehouses|dashboard)(\/|$)/.test(
+          path.slice(prefix.length),
+        ))
     );
   };
 }

@@ -21,12 +21,77 @@ import {
   manual,
   transition,
 } from '../services/shop-orders.js';
+import { workflow } from '../dto/workflow.js';
+import { runWorkflow } from '../services/workflow.js';
+import { NotFoundException } from '@nestjs/common';
 @Controller('api/v1/businesses/:businessId/orders')
 @UseGuards(SessionAuthGuard)
 export class ShopOrdersController {
   constructor(@Inject(ShopService) private shop: ShopService) {}
   @Get() list(@Param('businessId') id: string, @Req() req: SessionRequest) {
     return this.shop.run(req, id, 'manage', (tx) => list(tx, id));
+  }
+  @Post('contact')
+  @HttpCode(200)
+  contact(
+    @Param('businessId') businessId: string,
+    @Req() req: SessionRequest,
+    @Body() body: unknown,
+  ) {
+    const { phone } = parse(
+      z.object({ phone: z.string().trim().min(5).max(32) }),
+      body,
+    );
+    return this.shop.run(req, businessId, 'checkout', (tx) =>
+      tx.customer.findUnique({
+        where: { businessId_phone: { businessId, phone } },
+        select: { name: true, address: true },
+      }),
+    );
+  }
+  @Get('mine') mine(
+    @Param('businessId') id: string,
+    @Req() req: SessionRequest,
+  ) {
+    return this.shop.run(req, id, 'checkout', (tx, m) => list(tx, id, m.id));
+  }
+  @Get(':orderId/evidence/:eventId') proof(
+    @Param('businessId') businessId: string,
+    @Param('orderId') orderId: string,
+    @Param('eventId') eventId: string,
+    @Req() req: SessionRequest,
+  ) {
+    return this.shop.run(req, businessId, 'manage', async (tx) => {
+      const e = await tx.orderEvent.findFirst({
+        where: {
+          businessId,
+          orderId: parse(z.uuid(), orderId),
+          id: parse(z.uuid(), eventId),
+        },
+        select: { evidence: true },
+      });
+      if (!e?.evidence) throw new NotFoundException();
+      return Buffer.from(e.evidence).toString('base64');
+    });
+  }
+  @Post(':orderId/workflow')
+  @HttpCode(200)
+  workflow(
+    @Param('businessId') id: string,
+    @Param('orderId') orderId: string,
+    @Req() req: SessionRequest,
+    @Body() body: unknown,
+    @Headers('idempotency-key') key: string,
+  ) {
+    return this.shop.run(req, id, 'checkout', (tx, m) =>
+      runWorkflow(
+        tx,
+        m,
+        parse(z.uuid(), orderId),
+        parse(workflow, body),
+        parse(z.uuid(), key),
+      ),
+    );
   }
   @Get(':orderId') get(
     @Param('businessId') id: string,
@@ -53,6 +118,7 @@ export class ShopOrdersController {
     @Param('businessId') id: string,
     @Param('orderId') orderId: string,
     @Param('action') action: string,
+    @Body() body: unknown,
     @Req() req: SessionRequest,
     @Headers('idempotency-key') rawKey: string,
   ) {
@@ -74,7 +140,17 @@ export class ShopOrdersController {
       rawKey,
     );
     return this.shop.run(req, id, 'manage', (tx, m) =>
-      transition(tx, m, parse(z.uuid(), orderId), status, key),
+      transition(
+        tx,
+        m,
+        parse(z.uuid(), orderId),
+        status,
+        key,
+        parse(
+          z.object({ version: z.int().nonnegative().optional() }).optional(),
+          body,
+        )?.version,
+      ),
     );
   }
 }

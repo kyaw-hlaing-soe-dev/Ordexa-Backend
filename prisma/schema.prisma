@@ -102,6 +102,8 @@ model Business {
 }
 
 model BusinessMember {
+  createdOrders Order[]
+  orderEvents OrderEvent[]
   stockSessions StockSession[]
   movements           StockMovement[]
   orderHistory        OrderStatusHistory[]
@@ -409,7 +411,34 @@ model Customer {
   @@map("customers")
 }
 
+model OrderEvent {
+  businessId String @map("business_id") @db.Uuid
+  id String @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  orderId String @map("order_id") @db.Uuid
+  memberId String @map("member_id") @db.Uuid
+  version Int
+  kind String
+  data Json
+  reference String?
+  evidence Bytes?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  order Order @relation(fields:[businessId,orderId],references:[businessId,id],onDelete:Restrict)
+  member BusinessMember @relation(fields:[businessId,memberId],references:[businessId,id],onDelete:Restrict)
+  @@id([businessId,id])
+  @@unique([businessId,reference])
+  @@unique([businessId,orderId,version])
+  @@map("order_events")
+}
+
 model Order {
+  creatorId String? @map("creator_id") @db.Uuid
+  creator BusinessMember? @relation(fields:[businessId,creatorId],references:[businessId,id],onDelete:Restrict)
+  buyerName String? @map("buyer_name")
+  buyerPhone String? @map("buyer_phone")
+  version Int @default(0)
+  workflow Json @default("{}")
+  events OrderEvent[]
+  @@index([businessId,creatorId,createdAt])
   deliveryAddress  String?              @map("delivery_address")
   deliveryFee      BigInt               @default(0) @map("delivery_fee")
   discount         BigInt               @default(0)

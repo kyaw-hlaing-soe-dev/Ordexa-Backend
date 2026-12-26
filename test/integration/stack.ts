@@ -1,3 +1,4 @@
+import jpeg from 'jpeg-js';
 import {
   MarketingAnalystModule,
   MarketingAnalystService,
@@ -273,8 +274,31 @@ try {
   await action(id, 'confirm').expect(200);
   await action(id, 'confirm').expect(200);
   assert.equal(await stock(), 8);
-  for (const status of ['pack', 'deliver'])
-    await action(id, status).expect(200);
+  const flow = (
+    order: string,
+    version: number,
+    action: string,
+    fields: object = {},
+    actor = 'owner',
+    key: string = randomUUID(),
+  ) =>
+    write(
+      '/orders/' + order + '/workflow',
+      { version, action, ...fields },
+      key,
+      actor,
+    );
+  await action(id, 'pack').expect(200);
+  await action(id, 'deliver').expect(409);
+  const courier = { courier: 'Local', tracking: '123' };
+  await flow(id, 2, 'dispatch', courier).expect(200);
+  await flow(id, 3, 'fail', { reason: 'closed' }).expect(200);
+  await flow(id, 4, 'dispatch', courier).expect(200);
+  await action(id, 'deliver').expect(200);
+  await flow(id, 6, 'settle').expect(409);
+  await flow(id, 6, 'collect').expect(200);
+  await flow(id, 7, 'settle').expect(200);
+  assert.equal(await stock(), 8);
   assert.equal(
     (await read('/orders/' + id)).body.data.orderStatus,
     'Delivered',
@@ -464,6 +488,97 @@ try {
     await db.productVariant.count({ where: { businessId: shop, sku: '001' } }),
     1,
   );
+  const digital = async () =>
+    (
+      await write(
+        '/orders',
+        {
+          customerName: 'New name',
+          phone: '090000000',
+          deliveryAddress: 'Yangon',
+          paymentMethod: 'KPay',
+          paymentStatus: 'Prepaid',
+          discount: 5000,
+          deliveryFee: 3000,
+          items: [{ productId: v, quantity: 16 }],
+        },
+        randomUUID(),
+        'staff',
+      ).expect(201)
+    ).body.data;
+  const paid = await digital();
+  assert.equal(paid.customerName, 'New name');
+  assert.equal(paid.paymentStatus, 'Unverified');
+  const amount = Number(paid.totalAmount);
+  await action(paid.id, 'confirm').expect(409);
+  const proof = {
+    reference: 'ABC',
+    amount,
+    image: jpeg
+      .encode({ width: 8, height: 8, data: Buffer.alloc(256) })
+      .data.toString('base64'),
+  };
+  await flow(paid.id, 0, 'submit', { ...proof, image: 'abcd' }, 'staff').expect(
+    400,
+  );
+  await flow(paid.id, 0, 'submit', proof, 'staff').expect(200);
+  const verification = { amount, account: 'Shop' };
+  await flow(paid.id, 1, 'verify', verification, 'staff').expect(403);
+  await flow(paid.id, 1, 'reject', { reason: 'Please retry' }).expect(200);
+  await flow(paid.id, 2, 'submit', proof, 'staff').expect(200);
+  const receipt = (await read('/orders/' + paid.id)).body.data.events.at(-1);
+  assert(!receipt.data.image);
+  const proofPath = '/orders/' + paid.id + '/evidence/' + receipt.id;
+  await read(proofPath, 'staff').expect(403);
+  await read(proofPath, 'other').expect(403);
+  await read(proofPath, 'manager').expect(200);
+  await flow(paid.id, 3, 'verify', verification, 'manager').expect(200);
+  const duplicate = await digital();
+  await flow(duplicate.id, 0, 'submit', proof, 'staff').expect(409);
+  const contested = { ...proof, reference: 'RESUBMIT' };
+  const concurrent = await Promise.all([
+    flow(duplicate.id, 0, 'submit', contested, 'staff'),
+    flow(duplicate.id, 0, 'submit', contested, 'staff'),
+  ]);
+  assert.deepEqual(concurrent.map((r) => r.status).sort(), [200, 409]);
+  const approvals = await Promise.all([
+    flow(duplicate.id, 1, 'verify', verification),
+    flow(duplicate.id, 1, 'verify', verification, 'manager'),
+  ]);
+  assert.deepEqual(approvals.map((r) => r.status).sort(), [200, 409]);
+  await action(paid.id, 'confirm').expect(409);
+  await flow(paid.id, 4, 'wait').expect(200);
+  assert.equal(await quantity(), 15);
+  const partial = { units: { [v]: 1 } };
+  const quoted = (await flow(paid.id, 5, 'quote', partial).expect(200)).body
+    .data;
+  assert.equal(quoted.fee, 0);
+  await flow(paid.id, 5, 'request', partial).expect(200);
+  await action(paid.id, 'confirm').expect(409);
+  const refundKey = randomUUID();
+  for (let i = 0; i < 2; i++)
+    await flow(
+      paid.id,
+      6,
+      'refund',
+      { reference: 'R1', amount: quoted.amount },
+      'owner',
+      refundKey,
+    ).expect(200);
+  await action(paid.id, 'confirm').expect(200);
+  await action(paid.id, 'pack').expect(200);
+  await flow(paid.id, 9, 'dispatch', courier).expect(200);
+  await flow(paid.id, 10, 'fail', { reason: 'Closed' }).expect(200);
+  await flow(paid.id, 11, 'return').expect(200);
+  await flow(paid.id, 12, 'receive').expect(200);
+  assert.equal(await quantity(), 0);
+  await flow(paid.id, 13, 'inspect', {
+    warehouseId,
+    sellable: { [v]: 13 },
+    damaged: { [v]: 1 },
+    reason: 'one missing',
+  }).expect(200);
+  assert.equal(await quantity(), 13);
   // Webhook delivery is receipt-only until Telegram processing is implemented.
   const hook = () =>
     api.post(root + '/sales-assistant/webhook').send({ update_id: Date.now() });
