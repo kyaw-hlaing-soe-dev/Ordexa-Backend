@@ -8,6 +8,8 @@ export interface PastedCustomer {
 
 const labels =
   /^(customer\s*name|name|အမည်|နာမည်|အမည်အပြည့်အစုံ|phone(?:\s*(?:number|no\.?))?|ဖုန်း(?:နံပါတ်)?|delivery\s*address|address|လိပ်စာ|ပို့ဆောင်ရန်လိပ်စာ)\s*[:：-]\s*(.*)$/iu;
+const orderLine =
+  /(?:^|\s)(?:variantId|sku|qty)\s*[:=]|^(?:\/confirm|confirm(?:ed)?|ยืนยัน(?:ออเดอร์)?)$/iu;
 
 function normalize(text: string) {
   return text
@@ -35,7 +37,8 @@ export function parsePastedCustomer(text: string): PastedCustomer | null {
   for (const line of source.split('\n')) {
     const match = labels.exec(line);
     if (!match) {
-      if (addressContinuation) fields.deliveryAddress += `\n${line}`;
+      if (addressContinuation && !orderLine.test(line))
+        fields.deliveryAddress += `\n${line}`;
       continue;
     }
     const label = match[1].toLowerCase();
