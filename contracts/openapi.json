@@ -30,7 +30,8 @@
           "currency",
           "timezone",
           "language",
-          "role"
+          "role",
+          "trialEndsAt"
         ],
         "properties": {
           "id": {
@@ -67,6 +68,11 @@
           },
           "role": {
             "$ref": "#/components/schemas/BusinessRole"
+          },
+          "trialEndsAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
           }
         }
       },
