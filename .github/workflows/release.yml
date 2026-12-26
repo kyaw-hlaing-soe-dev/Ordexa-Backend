@@ -10,7 +10,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t shop-backend:release .
-      - run: docker save shop-backend:release | gzip > shop-backend.tar.gz
+      - run: docker build --target migration -t shop-migration:release .
+      - run: docker save shop-backend:release shop-migration:release | gzip > shop-backend.tar.gz
       - uses: actions/upload-artifact@v4
         with:
           name: shop-backend-image

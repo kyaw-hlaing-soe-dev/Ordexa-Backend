@@ -1,4 +1,10 @@
 import {
+  type Batch,
+  optionLabel,
+  combination,
+  optionsSchema,
+} from '../dto/catalog.dto.js';
+import {
   ConflictException,
   Inject,
   Injectable,
@@ -37,6 +43,8 @@ export class CatalogService {
         id: variant.id,
         productId: variant.productId,
         sku: variant.sku,
+        options: variant.options,
+        productName: variant.product.name,
         name: [variant.product.name, variant.label].filter(Boolean).join(' · '),
         price: variant.price.toString(),
         category: variant.product.category?.name ?? null,
@@ -44,16 +52,16 @@ export class CatalogService {
           (sum, balance) => sum + balance.available,
           0,
         ),
-        reorder: variant.inventory.reduce(
-          (sum, balance) => sum + balance.reorder,
-          0,
-        ),
+        reorder:
+          variant.shopAlert ??
+          variant.inventory.reduce((sum, balance) => sum + balance.reorder, 0),
         warehouses: variant.inventory.map((balance) => ({
           id: balance.warehouse.id,
           code: balance.warehouse.code,
           name: balance.warehouse.name,
           isDefault: balance.warehouse.isDefault,
           available: balance.available,
+          alertAt: balance.localAlert ?? undefined,
           reorder: balance.reorder,
         })),
       })),
@@ -235,10 +243,32 @@ export class CatalogService {
           if (!existing) {
             throw new NotFoundException('Product variant not found');
           }
+          if (
+            input.sku &&
+            (await tx.productVariant.findFirst({
+              where: {
+                businessId,
+                id: { not: variantId },
+                sku: { equals: input.sku, mode: 'insensitive' },
+              },
+            }))
+          )
+            throw new ConflictException('Duplicate SKU');
+          for (const [warehouseId, localAlert] of Object.entries(
+            input.locationAlerts ?? {},
+          )) {
+            const result = await tx.inventory.updateMany({
+              where: { businessId, variantId, warehouseId },
+              data: { localAlert },
+            });
+            if (!result.count)
+              throw new NotFoundException('Warehouse not found');
+          }
           const variant = await tx.productVariant.update({
             where: { businessId_id: { businessId, id: variantId } },
             data: {
               sku: input.sku,
+              shopAlert: input.reorder,
               label: input.label,
               price:
                 input.price === undefined ? undefined : BigInt(input.price),
@@ -291,12 +321,64 @@ export class CatalogService {
     );
   }
 
-  private async createVariantWithInventory(
+  batch(req: SessionRequest, businessId: string, key: string, input: Batch) {
+    return this.shop.run(req, businessId, 'manage', (tx, member) =>
+      withIdempotency(tx, member, 'products.batch', key, input, async () => {
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${businessId}, 0))::text`;
+        if (input.categoryId)
+          await tx.productCategory.findFirstOrThrow({
+            where: { businessId, id: input.categoryId },
+          });
+        const product = input.parentId
+          ? await tx.product.findFirstOrThrow({
+              where: { businessId, id: input.parentId },
+            })
+          : await tx.product.create({
+              data: {
+                businessId,
+                name: input.name,
+                categoryId: input.categoryId,
+              },
+            });
+        const existing = await tx.productVariant.findMany({
+          where: { businessId, productId: product.id },
+        });
+        const used = new Set(
+          existing.map((v) => combination(optionsSchema.parse(v.options))),
+        );
+        const created = [];
+        for (const row of input.variants) {
+          if (used.has(combination(row.options)))
+            throw new ConflictException('Repeated options');
+          created.push(
+            await this.createVariantWithInventory(
+              tx,
+              businessId,
+              member.id,
+              product.id,
+              {
+                ...row,
+                label: optionLabel(row.options) || undefined,
+                reorder: input.reorder,
+                warehouseId: input.warehouseId,
+              },
+              row.options,
+              input.locationAlerts,
+            ),
+          );
+        }
+        return { productId: product.id, variants: created };
+      }),
+    );
+  }
+  async createVariantWithInventory(
     tx: Prisma.TransactionClient,
     businessId: string,
     memberId: string,
     productId: string,
     input: CreateVariantInput,
+    options: Batch['variants'][number]['options'] = [],
+    alerts: Record<string, number> = {},
   ) {
     const warehouse = input.warehouseId
       ? await tx.warehouse.findFirst({
@@ -306,11 +388,19 @@ export class CatalogService {
       : await defaultWarehouse(tx, businessId);
     if (!warehouse) throw new NotFoundException('Warehouse not found');
 
+    if (
+      await tx.productVariant.findFirst({
+        where: { businessId, sku: { equals: input.sku, mode: 'insensitive' } },
+      })
+    )
+      throw new ConflictException('Duplicate SKU');
     const variant = await tx.productVariant.create({
       data: {
         businessId,
         productId,
         sku: input.sku,
+        options,
+        shopAlert: input.reorder,
         label: input.label,
         price: BigInt(input.price),
       },
@@ -319,11 +409,14 @@ export class CatalogService {
       where: { businessId },
       select: { id: true },
     });
+    if (Object.keys(alerts).some((id) => !warehouses.some((w) => w.id === id)))
+      throw new NotFoundException('Warehouse not found');
     await tx.inventory.createMany({
       data: warehouses.map((item) => ({
         businessId,
         variantId: variant.id,
         warehouseId: item.id,
+        localAlert: alerts[item.id],
         reorder: input.reorder,
       })),
     });

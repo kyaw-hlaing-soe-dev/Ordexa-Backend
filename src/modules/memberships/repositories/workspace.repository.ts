@@ -27,6 +27,16 @@ export class WorkspaceRepository {
   async synchronize(input: WorkspaceSync) {
     const { subject, email, displayName, organization, membership } = input;
     await this.db.$transaction(async (tx) => {
+      const pilot = process.env.PILOT_BUSINESS_ID;
+      if (
+        pilot &&
+        (!organization ||
+          !membership ||
+          !(await tx.business.findFirst({
+            where: { id: pilot, clerkOrgId: organization, status: 'ACTIVE' },
+          })))
+      )
+        throw new ForbiddenException();
       const user = await tx.user.upsert({
         where: { clerkId: subject },
         create: { clerkId: subject, displayName, email },
@@ -86,6 +96,9 @@ export class WorkspaceRepository {
         memberships: {
           where: {
             status: 'ACTIVE',
+            ...(process.env.PILOT_BUSINESS_ID
+              ? { businessId: process.env.PILOT_BUSINESS_ID }
+              : {}),
             business: {
               status: 'ACTIVE',
               clerkOrgId: organization ?? '',

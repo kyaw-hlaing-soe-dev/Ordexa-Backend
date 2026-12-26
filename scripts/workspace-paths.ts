@@ -1,3 +1,4 @@
+import { workSchema } from '../src/modules/inventory/dto/session.dto.js';
 import { z } from 'zod';
 import * as catalog from '../src/modules/inventory/dto/catalog.dto.js';
 import * as inventory from '../src/modules/inventory/dto/inventory.dto.js';
@@ -97,6 +98,9 @@ function route(
     },
   };
 }
+route('post', 'products/batch', 'createProductBatch', catalog.batchSchema);
+route('post', 'inventory/work', 'inventoryWork', workSchema, 200);
+route('post', 'inventory/receipt', 'checkReceipt', undefined, 200);
 route('get', 'products', 'listProducts');
 route('post', 'products', 'createProduct', catalog.createProductSchema);
 route('get', 'products/categories', 'listCategories');

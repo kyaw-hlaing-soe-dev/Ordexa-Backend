@@ -1,0 +1,29 @@
+name: ordexa-pilot
+services:
+  migrate:
+    profiles: [migration]
+    image: ${MIGRATION_IMAGE:?Use an immutable migration image}
+    env_file: [./migration.env]
+    environment:
+      APP_ENV: production
+    command: ["node_modules/.bin/prisma", "migrate", "deploy"]
+  backend:
+    image: ${API_IMAGE:?Use an immutable API image}
+    env_file: [./runtime.env]
+    environment:
+      PILOT_BUSINESS_ID: ${PILOT_BUSINESS_ID:?Set the pre-provisioned shop}
+      APP_ENV: production
+      PORT: "3000"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health/ready').then(r=>process.exit(r.ok?0:1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+  web:
+    image: ${WEB_IMAGE:?Use an immutable pilot web image}
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports: ["127.0.0.1:8088:80"]

@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Token file must contain a short-lived Authorization header for the pilot member.
+set -euo pipefail
+: "${SMOKE_HEADER_FILE:?}"
+[[ -s $SMOKE_HEADER_FILE && $1 == https://* ]]
+curl --fail --silent --show-error --max-time 15 -H "@$SMOKE_HEADER_FILE" "$1/api/v1/businesses/$2/products" |
+  node -e 'let s="";process.stdin.on("data",b=>s+=b).on("end",()=>{if(!Array.isArray(JSON.parse(s).data))process.exit(1)})'

@@ -39,6 +39,9 @@
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
     "@supabase/server": "^1.10.0",
+    "csv-parse": "^7.0.3",
+    "fast-xml-parser": "^5.12.2",
+    "fflate": "^0.8.4",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
     "zod": "^4.6.7"
@@ -66,6 +69,12 @@
   "overrides": {
     "@supabase/server": {
       "@nestjs/common": "$@nestjs/common"
+    },
+    "@prisma/config": {
+      "effect": "3.22.6"
+    },
+    "prisma": {
+      "mysql2": "3.27.0"
     }
   }
 }

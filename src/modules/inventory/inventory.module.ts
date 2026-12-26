@@ -1,3 +1,4 @@
+import { StockWork } from './services/stock-work.js';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/index.js';
 import { MembershipsModule } from '../memberships/index.js';
@@ -9,6 +10,6 @@ import { InventoryService } from './services/inventory.service.js';
 @Module({
   imports: [AuthModule, MembershipsModule],
   controllers: [CatalogController, InventoryController],
-  providers: [CatalogService, InventoryService],
+  providers: [StockWork, CatalogService, InventoryService],
 })
 export class InventoryModule {}

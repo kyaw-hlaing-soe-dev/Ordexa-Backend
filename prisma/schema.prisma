@@ -102,6 +102,7 @@ model Business {
 }
 
 model BusinessMember {
+  stockSessions StockSession[]
   movements           StockMovement[]
   orderHistory        OrderStatusHistory[]
   aiJobs              AiJob[]
@@ -314,6 +315,8 @@ model Warehouse {
 }
 
 model ProductVariant {
+  options Json @default("[]")
+  shopAlert Int? @map("shop_alert")
   id         String      @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   businessId String      @map("business_id") @db.Uuid
   createdAt  DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -332,6 +335,8 @@ model ProductVariant {
 }
 
 model Inventory {
+  localAlert Int? @map("local_alert")
+  revision Int @default(0)
   businessId  String          @map("business_id") @db.Uuid
   variantId   String          @map("variant_id") @db.Uuid
   warehouseId String          @map("warehouse_id") @db.Uuid
@@ -629,4 +634,18 @@ model PerformanceSnapshot {
   @@id([businessId, id])
   @@index([businessId, period, observedAt])
   @@map("performance_snapshots")
+}
+
+model StockSession {
+  businessId String @map("business_id") @db.Uuid
+  memberId String @map("member_id") @db.Uuid
+  actor BusinessMember @relation(fields: [businessId, memberId], references: [businessId,id], onDelete: Restrict)
+  id String @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  kind String
+  payload Json
+  version Int @default(0)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  @@id([businessId,id])
+  @@index([expiresAt])
+  @@map("stock_sessions")
 }

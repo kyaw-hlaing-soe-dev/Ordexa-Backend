@@ -36,6 +36,8 @@ export const updateVariantSchema = z
     sku: text.optional(),
     label: z.string().max(160).nullable().optional(),
     price: priceString.optional(),
+    reorder: units.optional(),
+    locationAlerts: z.record(z.uuid(), units.nullable()).optional(),
   })
   .refine((value) => Object.keys(value).length > 0);
 export type UpdateVariantInput = z.infer<typeof updateVariantSchema>;
@@ -50,3 +52,51 @@ export const adjustVariantStockSchema = z.strictObject({
   warehouseId: z.uuid().optional(),
 });
 export type AdjustVariantStockInput = z.infer<typeof adjustVariantStockSchema>;
+
+export const optionsSchema = z
+  .array(z.strictObject({ name: text, value: text }))
+  .max(12)
+  .refine(
+    (options) =>
+      new Set(options.map((o) => o.name.toLowerCase())).size ===
+        options.length && optionLabel(options).length <= 160,
+  );
+export function optionLabel(options: { name: string; value: string }[]) {
+  return options.map((o) => o.name + ' ' + o.value).join(' · ');
+}
+export function combination(options: { name: string; value: string }[]) {
+  return JSON.stringify(
+    options
+      .map((o) => [o.name.toLowerCase(), o.value.toLowerCase()])
+      .sort(([a], [b]) => a.localeCompare(b)),
+  );
+}
+export const batchSchema = z
+  .strictObject({
+    name: text,
+    parentId: z.uuid().optional(),
+    categoryId: z.uuid().optional(),
+    warehouseId: z.uuid().optional(),
+    reorder: units,
+    locationAlerts: z.record(z.uuid(), units).optional(),
+    variants: z
+      .array(
+        z.strictObject({
+          sku: text,
+          price: priceString,
+          stock: units,
+          options: optionsSchema,
+        }),
+      )
+      .min(1)
+      .max(100),
+  })
+  .refine(
+    ({ variants }) =>
+      new Set(variants.map((v) => v.sku.toLowerCase())).size ===
+        variants.length &&
+      new Set(variants.map((v) => combination(v.options))).size ===
+        variants.length &&
+      (variants.length === 1 || variants.every((v) => v.options.length)),
+  );
+export type Batch = z.infer<typeof batchSchema>;
