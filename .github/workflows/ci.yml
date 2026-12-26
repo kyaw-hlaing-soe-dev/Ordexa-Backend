@@ -17,6 +17,7 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run test:e2e
+      - run: bash -n scripts/staging-release.sh && node --test scripts/staging-reconcile.test.mjs
       - run: node --import tsx scripts/generate-openapi.ts && git diff --exit-code -- contracts/openapi.json
   database:
     runs-on: ubuntu-latest
