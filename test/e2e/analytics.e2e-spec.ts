@@ -10,6 +10,9 @@ import { PrismaService } from '../../src/infrastructure/database/prisma.service.
 const shop = '00000000-0000-4000-8000-000000000010';
 const path = '/api/v1/businesses/' + shop + '/dashboard';
 const db = {
+  business: {
+    findFirst: vi.fn().mockResolvedValue({ trialEndsAt: null }),
+  },
   $transaction: vi
     .fn()
     .mockRejectedValue(new Error('private database message')),

@@ -120,3 +120,11 @@ Checks: backend lint, typecheck and 112 Vitest tests passed. Frontend format che
 ## 2026-12-27 — Nest watch startup
 
 The Nest CLI watch runner was spawning `dist/main` even though TypeScript emits `dist/main.js`. Set the CLI entry file to `main.js` and corrected `start:prod`. Runtime startup also exposed that AdminModule could resolve SessionAuthGuard but not its PrismaService dependency; AuthModule now re-exports PrismaModule. `PORT=0 npm run start:dev` compiled, initialized all modules, mapped routes and reached successful Nest application startup. The process was stopped after verification. No hosted service was changed.
+
+## 2026-12-27 — Local PostgreSQL and release checks
+
+Started a separate PostgreSQL 17 Compose project on `127.0.0.1:5433` because port 5432 was already occupied. Applied all 11 migrations to its fresh local volume. The ignored `.env.local` now selects this local database; the ordinary `npm run start:dev` command started Nest successfully and `/health/ready` returned HTTP 200 with the database check `ok`. No hosted database was changed or copied.
+
+Current local checks: lint, typecheck, 112 Vitest tests, 3 HTTP tests passed (1 skipped file and 1 TODO remain), Nest build, generated OpenAPI drift check, and `git diff --check`. The analytics HTTP fixture now supplies the authorized business row required by the current tenant guard. Backend production dependency audit found zero known vulnerabilities.
+
+Production gates remain open: only the Ordexa development Clerk instance is connected, no Ordexa production Clerk instance or hosted staging domain is configured, and hosted tenant/workflow verification, provider backup/PITR, external alert delivery, rollback, and the owner pilot have no current evidence. The connected development provider still has public signup and does not require MFA; it is not a production configuration.
