@@ -1,3 +1,4 @@
+import { lookupContact, contactQuery } from '../../customers/index.js';
 import {
   Body,
   Controller,
@@ -38,15 +39,8 @@ export class ShopOrdersController {
     @Req() req: SessionRequest,
     @Body() body: unknown,
   ) {
-    const { phone } = parse(
-      z.object({ phone: z.string().trim().min(5).max(32) }),
-      body,
-    );
     return this.shop.run(req, businessId, 'checkout', (tx) =>
-      tx.customer.findUnique({
-        where: { businessId_phone: { businessId, phone } },
-        select: { name: true, address: true },
-      }),
+      lookupContact(tx, businessId, parse(contactQuery, body)),
     );
   }
   @Get('mine') mine(

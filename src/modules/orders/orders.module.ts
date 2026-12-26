@@ -1,3 +1,4 @@
+import { SalesReportController } from './controllers/sales-report.controller.js';
 import { Module } from '@nestjs/common';
 import { PrismaModule } from '../../infrastructure/database/prisma.module.js';
 import { AuthModule } from '../auth/index.js';

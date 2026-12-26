@@ -201,7 +201,7 @@ try {
     .patch(base + customerPath)
     .set('Authorization', owner)
     .set('Idempotency-Key', randomUUID())
-    .send({ name: 'Updated customer' })
+    .send({ version: customer.version, name: 'Updated customer' })
     .expect(200);
   assert.match(
     (await read('/customers/export.csv').expect(200)).text,
@@ -246,6 +246,7 @@ try {
     write(
       '/orders',
       {
+        customerId: null,
         customerName: 'Test',
         phone: '090000000',
         deliveryAddress: 'Yangon',
@@ -295,8 +296,39 @@ try {
   await flow(id, 3, 'fail', { reason: 'closed' }).expect(200);
   await flow(id, 4, 'dispatch', courier).expect(200);
   await action(id, 'deliver').expect(200);
+  const buyerId = (
+    await db.order.findFirstOrThrow({ where: { businessId: shop, id } })
+  ).customerId;
+  const buyerPath = '/customers/' + buyerId;
+  const buyer = async (path = buyerPath) =>
+    (await read(path, 'manager').expect(200)).body.data;
+  await read(buyerPath, 'staff').expect(403);
+  await read(buyerPath, 'other').expect(403);
+  await read('/customers/export.csv', 'staff').expect(403);
+  assert.equal((await buyer()).history.due, '50000');
+  const day = new Date(Date.now() + 23400000).toISOString().slice(0, 10);
+  const query = '?from=' + day + '&to=' + day;
+  const reports = '/sales-overview';
+  const sales = async () =>
+    (await read(reports + query, 'manager').expect(200)).body.data;
+  await read(reports + query, 'staff').expect(403);
+  await read(reports + '/export' + query, 'other').expect(403);
+  await read(reports + '?from=2026-02-30&to=2026-02-28').expect(400);
+  const firstReport = await sales();
+  assert.equal(firstReport.sales, '50000');
+  assert.equal(firstReport.customerDue, '50000');
+  assert.equal(firstReport.products[0].units, 2);
+  assert.equal(firstReport.products[0].sales, '50000');
   await flow(id, 6, 'settle').expect(409);
   await flow(id, 6, 'collect').expect(200);
+  const duringCollection = (await buyer()).history;
+  assert.equal(duringCollection.paid, '50000');
+  assert.equal(duringCollection.due, '0');
+  const collected = await sales();
+  assert.deepEqual(
+    [collected.customerDue, collected.courierDue, collected.cod],
+    ['0', '50000', '0'],
+  );
   await flow(id, 7, 'settle').expect(200);
   assert.equal(await stock(), 8);
   assert.equal(
@@ -407,6 +439,7 @@ try {
     ).available;
   const sale = (
     await write('/orders', {
+      customerId: null,
       customerName: 'Pilot',
       phone: '090000000',
       deliveryAddress: 'Yangon',
@@ -493,6 +526,7 @@ try {
       await write(
         '/orders',
         {
+          customerId: null,
           customerName: 'New name',
           phone: '090000000',
           deliveryAddress: 'Yangon',
@@ -540,12 +574,18 @@ try {
     flow(duplicate.id, 0, 'submit', contested, 'staff'),
     flow(duplicate.id, 0, 'submit', contested, 'staff'),
   ]);
-  assert.deepEqual(concurrent.map((r) => r.status).sort(), [200, 409]);
+  assert.deepEqual(
+    concurrent.map((r) => r.status).sort((a, b) => a - b),
+    [200, 409],
+  );
   const approvals = await Promise.all([
     flow(duplicate.id, 1, 'verify', verification),
     flow(duplicate.id, 1, 'verify', verification, 'manager'),
   ]);
-  assert.deepEqual(approvals.map((r) => r.status).sort(), [200, 409]);
+  assert.deepEqual(
+    approvals.map((r) => r.status).sort((a, b) => a - b),
+    [200, 409],
+  );
   await action(paid.id, 'confirm').expect(409);
   await flow(paid.id, 4, 'wait').expect(200);
   assert.equal(await quantity(), 15);
@@ -579,6 +619,176 @@ try {
     reason: 'one missing',
   }).expect(200);
   assert.equal(await quantity(), 13);
+  const settled = await sales();
+  assert.deepEqual(
+    [settled.cod, settled.courierDue, settled.refunds],
+    ['50000', '0', String(quoted.amount)],
+  );
+  assert.equal(settled.digital, String(amount * 2));
+  const exportRows = (await read(reports + '/export' + query).expect(200)).body
+    .data;
+  assert.equal(exportRows.rows.length, settled.count);
+  assert.equal(exportRows.sales, settled.sales);
+  assert.equal(
+    (await read(reports + query + '&search=nonexistent').expect(200)).body.data
+      .count,
+    0,
+  );
+  await flow(id, 8, 'request', { units: { [variantId]: 1 } }).expect(200);
+  assert.equal((await sales()).sales, settled.sales);
+  await flow(id, 9, 'refund', { amount: 25000, reference: 'CODREF' }).expect(
+    200,
+  );
+  const adjusted = await sales();
+  assert.equal(BigInt(adjusted.sales), BigInt(settled.sales) - 25000n);
+  assert.equal(BigInt(adjusted.refunds), BigInt(settled.refunds) + 25000n);
+  assert.equal(
+    adjusted.sales,
+    (await read('/dashboard')).body.data.summary.sales,
+  );
+  {
+    const firstBuyer = await buyer();
+    assert.equal(firstBuyer.history.net, '25000');
+    assert.equal(firstBuyer.history.paid, '25000');
+    const newProfile = {
+      name: 'Second buyer',
+      phone: '+95 9 0000 000',
+      addresses: [
+        { label: 'Work', value: 'Mandalay' },
+        { label: 'Home', value: 'Yangon' },
+      ],
+    };
+    const second = (await write('/customers', newProfile).expect(201)).body
+      .data;
+    assert.equal(second.address, 'Mandalay');
+    const lookup = async (customerId?: string) =>
+      (
+        await write(
+          '/orders/contact',
+          { phone: '၀၉၀၀၀၀၀၀၀', customerId },
+          randomUUID(),
+          'staff',
+        ).expect(200)
+      ).body.data;
+    const matches = (await lookup()).matches;
+    assert.ok(matches.some((c: { id: string }) => c.id === buyerId));
+    assert.ok(matches.some((c: { id: string }) => c.id === second.id));
+    assert.deepEqual(
+      Object.keys(matches[0]).sort((a, b) => a.localeCompare(b)),
+      ['id', 'name'],
+    );
+    const detail = (await lookup(buyerId)).selected;
+    assert.equal(detail.recent.length, 1);
+    assert.ok(!('total' in detail.recent[0]));
+    const targetPath = '/customers/' + second.id;
+    const change = {
+      sourceVersion: firstBuyer.version,
+      targetId: second.id,
+      targetVersion: second.version,
+      orderId: id,
+      orderVersion: firstBuyer.history.rows[0].version,
+      reason: 'Fixture correction',
+    };
+    await write(buyerPath + '/preview', change, randomUUID(), 'staff').expect(
+      403,
+    );
+    const review = (await write(buyerPath + '/preview', change).expect(201))
+      .body.data;
+    assert.equal(review.combinedNet, '25000');
+    const moveKey = randomUUID();
+    const move = () =>
+      write(
+        buyerPath + '/correct',
+        { ...change, preview: review.preview },
+        moveKey,
+      );
+    await move().expect(201);
+    await move().expect(201);
+    assert.equal((await buyer()).history.count, 0);
+    const moved = await buyer(targetPath);
+    assert.equal(moved.history.net, '25000');
+    assert.equal(moved.history.rows[0].name, 'Test');
+    assert.equal(moved.audit.length, 1);
+    const merge = {
+      targetId: buyerId,
+      sourceVersion: moved.version,
+      targetVersion: (await buyer()).version,
+      reason: 'Reconcile fixture',
+      name: firstBuyer.name,
+      phone: second.phone,
+      addresses: [moved.addresses[1], moved.addresses[0]],
+    };
+    const preview = (await write(targetPath + '/preview', merge).expect(201))
+      .body.data.preview;
+    await write(targetPath + '/correct', {
+      ...merge,
+      phone: firstBuyer.phone,
+      preview,
+    }).expect(409);
+    const race = () => write(targetPath + '/correct', { ...merge, preview });
+    const results = await Promise.all([race(), race()]);
+    assert.deepEqual(
+      results.map((r) => r.status).sort((a, b) => a - b),
+      [201, 404],
+    );
+    await read(targetPath).expect(404);
+    const combined = await buyer();
+    assert.equal(combined.address, 'Yangon');
+    assert.equal(combined.history.paid, '25000');
+    assert.equal(combined.audit.length, 2);
+    assert.equal((await sales()).sales, adjusted.sales);
+    assert.equal(await quantity(), 13);
+    const repeat = {
+      customerId: buyerId,
+      customerVersion: combined.version,
+      phone: '090000000',
+      customerName: firstBuyer.name,
+      addressIndex: 1,
+      deliveryAddress: 'Mandalay',
+      paymentMethod: 'Cash on Delivery',
+      paymentStatus: 'COD',
+      discount: 0,
+      deliveryFee: 0,
+      items: [{ productId: variantId, quantity: 1 }],
+    };
+    await write('/orders', {
+      ...repeat,
+      customerVersion: firstBuyer.version,
+    }).expect(409);
+    await write('/orders', {
+      ...repeat,
+      deliveryAddress: 'wrong address',
+    }).expect(409);
+    await write('/orders', { ...repeat, customerId: undefined }).expect(400);
+    await write('/orders', repeat, randomUUID(), 'staff').expect(201);
+    assert.equal((await buyer()).history.count, 2);
+    const addressEdit = (version: number) =>
+      api
+        .patch(base + buyerPath)
+        .set('Authorization', owner)
+        .set('Idempotency-Key', randomUUID())
+        .send({ version, addresses: [] });
+    const edits = await Promise.all([
+      addressEdit(combined.version),
+      addressEdit(combined.version),
+    ]);
+    assert.deepEqual(
+      edits.map((r) => r.status).sort((a, b) => a - b),
+      [200, 409],
+    );
+    const cleared = await buyer();
+    assert.equal(cleared.address, null);
+    assert.deepEqual(cleared.addresses, []);
+    assert.equal(
+      (await read('/orders/' + id)).body.data.deliveryAddress,
+      'Yangon',
+    );
+    await api
+      .delete(base + buyerPath)
+      .set('Authorization', owner)
+      .expect(409);
+    console.log('Customer corrections and checkout passed');
+  }
   // Webhook delivery is receipt-only until Telegram processing is implemented.
   const hook = () =>
     api.post(root + '/sales-assistant/webhook').send({ update_id: Date.now() });
@@ -717,7 +927,80 @@ try {
       },
     );
     console.log(stdout);
+    browserMode = false;
   }
+  // Yangon midnight separates sales, while a later refund changes only the original sale.
+  const { customerId, creatorId, paymentMethod } =
+    await db.order.findFirstOrThrow({ where: { businessId: shop, id } });
+  assert.ok(creatorId);
+  const historyOrder = {
+    businessId: shop,
+    customerId,
+    creatorId,
+    paymentMethod,
+    status: 'DELIVERED' as const,
+    total: 50000n,
+  };
+  const before = new Date('2024-01-31T17:29:59Z');
+  const after = new Date('2024-01-31T17:30:00Z');
+  const original = await db.order.create({
+    data: {
+      ...historyOrder,
+      number: 'history-first',
+      createdAt: before,
+      deliveredAt: before,
+      workflow: { refunded: 10000 },
+    },
+  });
+  await db.orderEvent.create({
+    data: {
+      businessId: shop,
+      orderId: original.id,
+      memberId: creatorId,
+      version: 1,
+      kind: 'refund',
+      createdAt: after,
+      data: { quote: { amount: 10000 } },
+    },
+  });
+  await db.order.createMany({
+    data: Array.from({ length: 10000 }, (_, i) => ({
+      ...historyOrder,
+      number: 'history-' + i,
+      createdAt: after,
+      deliveredAt: after,
+    })),
+  });
+  const jan = (
+    await read(
+      reports + '?from=2024-01-31&to=2024-01-31&search=history-',
+    ).expect(200)
+  ).body.data;
+  assert.equal(jan.sales, '40000');
+  assert.equal(jan.refunds, '0');
+  const feb = '?from=2024-02-01&to=2024-02-01&search=history-';
+  const startReport = performance.now();
+  const pageTwo = (await read(reports + feb + '&page=2').expect(200)).body.data;
+  console.log(
+    '10k sales report ms',
+    Math.round(performance.now() - startReport),
+  );
+  assert.equal(pageTwo.sales, '500000000');
+  assert.deepEqual(pageTwo.daily, [{ date: '2024-02-01', sales: '500000000' }]);
+  assert.equal(pageTwo.refunds, '10000');
+  assert.equal(pageTwo.count, 10001);
+  assert.equal(pageTwo.rows.length, 25);
+  const full = (await read(reports + '/export' + feb).expect(200)).body.data;
+  assert.equal(full.rows.length, 10001);
+  assert.deepEqual(pageTwo.rows, full.rows.slice(25, 50));
+  const started = performance.now();
+  const large = await buyer(buyerPath + '?page=2');
+  assert.equal(large.history.rows.length, 20);
+  assert.equal(large.history.count, 10003);
+  console.log(
+    '10k customer profile ms',
+    Math.round(performance.now() - started),
+  );
   console.log('Stack checks passed');
 } finally {
   await app.close();

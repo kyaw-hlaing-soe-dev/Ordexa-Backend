@@ -19,6 +19,8 @@ import { parseIdempotencyKey } from '../../../common/pipes/idempotency-key.js';
 import { parse } from '../../../common/pipes/parse.js';
 import { SessionAuthGuard, type SessionRequest } from '../../auth/index.js';
 import {
+  changeSchema,
+  confirmSchema,
   createCustomerSchema,
   customerListQuerySchema,
   updateCustomerSchema,
@@ -62,14 +64,52 @@ export class CustomersController {
     return this.exporter.toCsv(result.data);
   }
 
+  @Post(':customerId/preview')
+  preview(
+    @Param('businessId') shop: string,
+    @Param('customerId') id: string,
+    @Req() req: SessionRequest,
+    @Body() body: unknown,
+  ) {
+    return this.customers.preview(
+      req,
+      shop,
+      parse(z.uuid(), id),
+      parse(changeSchema, body),
+    );
+  }
+
+  @Post(':customerId/correct')
+  correct(
+    @Param('businessId') shop: string,
+    @Param('customerId') id: string,
+    @Req() req: SessionRequest,
+    @Body() body: unknown,
+    @Headers('idempotency-key') key: string,
+  ) {
+    return this.customers.apply(
+      req,
+      shop,
+      parse(z.uuid(), id),
+      parseIdempotencyKey(key),
+      parse(confirmSchema, body),
+    );
+  }
+
   @Get(':customerId')
   get(
+    @Query('page') page: unknown,
     @Param('businessId') businessId: string,
     @Param('customerId') rawCustomerId: string,
     @Req() req: SessionRequest,
   ) {
     const customerId = parse(z.uuid(), rawCustomerId);
-    return this.customers.get(req, businessId, customerId);
+    return this.customers.get(
+      req,
+      businessId,
+      customerId,
+      parse(z.coerce.number().int().min(1).max(100000).default(1), page),
+    );
   }
 
   @Post()
@@ -95,7 +135,13 @@ export class CustomersController {
     const customerId = parse(z.uuid(), rawCustomerId);
     const input = parse(updateCustomerSchema, body);
     const commandKey = parseIdempotencyKey(rawKey);
-    return this.customers.update(req, businessId, customerId, commandKey, input);
+    return this.customers.update(
+      req,
+      businessId,
+      customerId,
+      commandKey,
+      input,
+    );
   }
 
   @Delete(':customerId')
