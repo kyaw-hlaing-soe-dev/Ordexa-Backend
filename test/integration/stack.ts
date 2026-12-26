@@ -338,6 +338,132 @@ try {
     'Pending',
   );
   assert.equal(await db.stockMovement.count({ where }), count + 1);
+  const warehouseId = (await read('/warehouses')).body.data[0].id;
+  const batch = {
+    name: 'Shirt',
+    warehouseId,
+    reorder: 4,
+    locationAlerts: { [warehouseId]: 0 },
+    variants: ['S', 'L'].map((size) => ({
+      sku: 'P-' + size,
+      price: '12000',
+      stock: 5,
+      options: [{ name: 'Size', value: size }],
+    })),
+  };
+  const batchKey = randomUUID();
+  const saveBatch = () => write('/products/batch', batch, batchKey).expect(201);
+  const saved = (await saveBatch()).body.data;
+  assert.deepEqual((await saveBatch()).body.data, saved);
+  assert.equal(
+    (await write('/inventory/receipt', {}, batchKey)).body.data.committed,
+    true,
+  );
+  assert.equal(
+    (await write('/inventory/receipt', {}, batchKey, 'manager')).body.data
+      .committed,
+    false,
+  );
+  await write('/products/batch', {
+    ...batch,
+    variants: [{ ...batch.variants[0], sku: 'ROLLBACK' }, batch.variants[1]],
+  }).expect(409);
+  assert.equal(
+    await db.productVariant.count({
+      where: { businessId: shop, sku: 'ROLLBACK' },
+    }),
+    0,
+  );
+  const v = saved.variants[0].id;
+  const quantity = async () =>
+    (
+      await db.inventory.findFirstOrThrow({
+        where: { businessId: shop, variantId: v, warehouseId },
+      })
+    ).available;
+  const sale = (
+    await write('/orders', {
+      customerName: 'Pilot',
+      phone: '090000000',
+      deliveryAddress: 'Yangon',
+      paymentMethod: 'Cash on Delivery',
+      paymentStatus: 'COD',
+      discount: 0,
+      deliveryFee: 0,
+      items: [{ productId: v, quantity: 2 }],
+    }).expect(201)
+  ).body.data;
+  assert.equal(sale.subtotal, '24000');
+  assert.equal(await quantity(), 5);
+  await action(sale.id, 'confirm').expect(200);
+  await action(sale.id, 'confirm').expect(200);
+  assert.equal(await quantity(), 3);
+  const work = (body: object, key: string = randomUUID()) =>
+    write('/inventory/work', body, key);
+  const start = { action: 'start', warehouseId };
+  await write('/inventory/work', start, randomUUID(), 'staff').expect(403);
+  await write('/inventory/work', start, randomUUID(), 'other').expect(403);
+  const current = (await work(start).expect(200)).body.data;
+  const otherId = saved.variants[1].id;
+  const review = {
+    action: 'review',
+    version: 0,
+    id: current.id,
+    confirm: false,
+    quantities: { [v]: 2, [otherId]: 0 },
+  };
+  await work(review).expect(200);
+  assert.equal((await work(start)).body.data.version, 1);
+  const change = () =>
+    write('/inventory/adjustments', {
+      variantId: v,
+      warehouseId,
+      delta: -1,
+      reason: 'Counter sale',
+    }).expect(200);
+  await change();
+  const verify = { ...review, confirm: true, version: 1 };
+  const flagged = (await work(verify).expect(200)).body.data;
+  assert.equal(
+    flagged.rows.find((r: { variantId: string }) => r.variantId === v).changed,
+    true,
+  );
+  assert.equal(
+    flagged.rows.find((r: { variantId: string }) => r.variantId === otherId)
+      .quantity,
+    0,
+  );
+  await change();
+  const again = (await work({ ...verify, version: 2 }).expect(200)).body.data;
+  assert.equal(again.version, 3);
+  const confirmKey = randomUUID();
+  for (let i = 0; i < 2; i++)
+    await work({ ...verify, version: 3 }, confirmKey).expect(200);
+  assert.equal(await quantity(), 2);
+  const preview = {
+    action: 'preview',
+    format: 'csv',
+    file: Buffer.from(
+      'group,name,sku,price,quantity,warehouse,Size\n1,Shirt,P-S,12000,15,,S\n2,Tea,001,2400,11,,',
+    ).toString('base64'),
+  };
+  const firstPreview = (await work(preview).expect(200)).body.data;
+  const apply = {
+    action: 'apply',
+    id: firstPreview.id,
+    choices: ['replace', 'new'],
+  };
+  await change();
+  await work(apply).expect(409);
+  assert.equal(await quantity(), 1);
+  apply.id = (await work(preview).expect(200)).body.data.id;
+  const applyKey = randomUUID();
+  for (let i = 0; i < 2; i++) await work(apply, applyKey).expect(200);
+  assert.equal(await quantity(), 15);
+  assert.equal(
+    await db.productVariant.count({ where: { businessId: shop, sku: '001' } }),
+    1,
+  );
   // Webhook delivery is receipt-only until Telegram processing is implemented.
   const hook = () =>
     api.post(root + '/sales-assistant/webhook').send({ update_id: Date.now() });
