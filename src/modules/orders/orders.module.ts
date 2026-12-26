@@ -9,7 +9,7 @@ import { OrderIntakeAdapter } from './services/order-intake.adapter.js';
 
 @Module({
   imports: [PrismaModule, AuthModule, MembershipsModule],
-  controllers: [ShopOrdersController],
+  controllers: [ShopOrdersController, SalesReportController],
   providers: [
     OrderIntakeAdapter,
     { provide: ORDER_INTAKE_PORT, useClass: OrderIntakeAdapter },
