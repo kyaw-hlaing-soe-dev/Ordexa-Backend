@@ -1,5 +1,9 @@
 FROM node:24-bookworm-slim AS build
 WORKDIR /app
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends openssl ca-certificates \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
 COPY package*.json ./
 COPY prisma/schema.prisma ./prisma/schema.prisma
 RUN npm ci
@@ -7,7 +11,6 @@ COPY . .
 RUN npm run build
 
 FROM build AS migration
-RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && apt-get clean
 RUN node_modules/.bin/prisma generate
 USER node
 CMD ["node_modules/.bin/prisma", "migrate", "deploy"]
