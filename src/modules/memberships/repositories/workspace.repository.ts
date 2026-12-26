@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../../infrastructure/database/prisma.service.js';
 import type { BusinessRole } from '../../../generated/prisma/client.js';
-import { createTrialDates } from '../trial.js';
+import { createTrialDates } from '../../../common/business-trial.js';
 
 export type WorkspaceMembership = {
   name: string;
