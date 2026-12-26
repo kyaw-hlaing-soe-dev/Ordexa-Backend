@@ -28,6 +28,15 @@ export class InventoryController {
     @Inject(InventoryService) private readonly inventory: InventoryService,
   ) {}
 
+  @Post('inventory/receipt')
+  @HttpCode(200)
+  receipt(
+    @Param('businessId') id: string,
+    @Req() req: SessionRequest,
+    @Headers('idempotency-key') key: string,
+  ) {
+    return this.inventory.receipt(req, id, parseIdempotencyKey(key));
+  }
   @Get('inventory')
   list(
     @Param('businessId') businessId: string,

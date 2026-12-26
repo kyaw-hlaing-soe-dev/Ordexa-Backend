@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   ConflictException,
   Inject,
@@ -18,6 +19,23 @@ import type {
 export class InventoryService {
   constructor(@Inject(ShopService) private readonly shop: ShopService) {}
 
+  receipt(req: SessionRequest, businessId: string, key: string) {
+    return this.shop.run(req, businessId, 'checkout', async (tx, m) => {
+      const keyHash = createHash('sha256').update(key).digest('hex');
+      const saved = await tx.idempotencyCommand.findFirst({
+        where: { businessId, memberId: m.id, keyHash },
+        select: { operation: true },
+      });
+      if (saved && m.role !== 'STAFF') return { committed: true };
+      const order = await tx.order.findUnique({
+        where: {
+          businessId_commandKey: { businessId, commandKey: m.id + ':' + key },
+        },
+        select: { id: true },
+      });
+      return { committed: !!order, orderId: order?.id };
+    });
+  }
   list(req: SessionRequest, businessId: string, filter: InventoryFilter) {
     return this.shop.run(req, businessId, 'checkout', async (tx) => {
       const rows = await tx.inventory.findMany({
