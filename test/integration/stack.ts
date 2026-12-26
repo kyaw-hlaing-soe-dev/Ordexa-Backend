@@ -534,8 +534,18 @@ try {
   await read(proofPath, 'manager').expect(200);
   await flow(paid.id, 3, 'verify', verification, 'manager').expect(200);
   const duplicate = await digital();
-  await flow(duplicate.id, 0, 'submit', proof, 'staff').expect(200);
-  await flow(duplicate.id, 1, 'verify', verification).expect(409);
+  await flow(duplicate.id, 0, 'submit', proof, 'staff').expect(409);
+  const contested = { ...proof, reference: 'RESUBMIT' };
+  const concurrent = await Promise.all([
+    flow(duplicate.id, 0, 'submit', contested, 'staff'),
+    flow(duplicate.id, 0, 'submit', contested, 'staff'),
+  ]);
+  assert.deepEqual(concurrent.map((r) => r.status).sort(), [200, 409]);
+  const approvals = await Promise.all([
+    flow(duplicate.id, 1, 'verify', verification),
+    flow(duplicate.id, 1, 'verify', verification, 'manager'),
+  ]);
+  assert.deepEqual(approvals.map((r) => r.status).sort(), [200, 409]);
   await action(paid.id, 'confirm').expect(409);
   await flow(paid.id, 4, 'wait').expect(200);
   assert.equal(await quantity(), 15);

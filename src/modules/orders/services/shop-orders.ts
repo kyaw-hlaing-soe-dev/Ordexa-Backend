@@ -23,7 +23,7 @@ const labels = {
   DELIVERED: 'Delivered',
   CANCELLED: 'Cancelled',
 } as const;
-import type { State } from './refunds.js';
+import { allocateDiscount, type State } from './refunds.js';
 const include = {
   events: {
     orderBy: { version: 'asc' },
@@ -163,6 +163,7 @@ export async function create(
   );
   const total = subtotal - BigInt(input.discount) + BigInt(input.deliveryFee);
   if (
+    total <= 0n ||
     BigInt(input.discount) > subtotal ||
     subtotal > BigInt(Number.MAX_SAFE_INTEGER) ||
     total > BigInt(Number.MAX_SAFE_INTEGER)
@@ -190,7 +191,13 @@ export async function create(
       creatorId: m.id,
       buyerName: input.customerName,
       buyerPhone: input.phone,
-      workflow: { payment: 'due' },
+      workflow: {
+        payment: 'due',
+        discountShares: allocateDiscount({
+          items,
+          discount: BigInt(input.discount),
+        }),
+      },
       collectionStatus: 'OUTSTANDING',
       deliveryAddress: input.deliveryAddress,
       deliveryFee: BigInt(input.deliveryFee),

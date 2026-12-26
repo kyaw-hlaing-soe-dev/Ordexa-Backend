@@ -58,20 +58,38 @@ export async function runWorkflow(
     if (a.action === 'settle' || a.action === 'collect') {
       data.amount = Number(o.total);
       data.courier = s.courier;
+      data.courierKey = s.courierKey;
     }
     if (a.action === 'dispatch') data.deliveryFee = Number(o.deliveryFee);
     const version = o.version + 1;
     switch (a.action) {
-      case 'submit':
+      case 'submit': {
         check(
           !cod &&
             status === 'NEW' &&
             ['due', 'rejected'].includes(s.payment) &&
             BigInt(a.amount) === o.total,
         );
+        const ref = o.paymentMethod + ':' + a.reference.toUpperCase();
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${businessId + ref},0))::text`;
+        check(
+          !(await tx.orderEvent.findFirst({
+            where: { businessId, reference: ref },
+          })),
+        );
+        check(
+          !(await tx.order.findFirst({
+            where: {
+              businessId,
+              workflow: { path: ['activeReference'], equals: ref },
+            },
+          })),
+        );
+        s.activeReference = ref;
         evidence = screenshot(a.image);
         s.payment = 'review';
         break;
+      }
       case 'verify': {
         check(
           status === 'NEW' &&
@@ -86,12 +104,14 @@ export async function runWorkflow(
           o.paymentMethod +
           ':' +
           (proof.data as { reference: string }).reference.toUpperCase();
+        delete s.activeReference;
         s.payment = 'paid';
         collectionStatus = 'COLLECTED';
         break;
       }
       case 'reject':
         check(s.payment === 'review');
+        delete s.activeReference;
         s.payment = 'rejected';
         break;
       case 'wait':
@@ -104,6 +124,11 @@ export async function runWorkflow(
         check(status === 'PACKED' && (!s.shipping || s.shipping === 'failed'));
         s.shipping = 'sent';
         s.courier = a.courier;
+        s.courierKey = a.courier
+          .normalize('NFKC')
+          .replace(/\s+/g, ' ')
+          .toLowerCase();
+        data.courierKey = s.courierKey;
         s.tracking = a.tracking;
         break;
       case 'fail':
@@ -120,6 +145,15 @@ export async function runWorkflow(
         break;
       case 'inspect': {
         check(s.shipping === 'received');
+        check(
+          Object.keys(a.sellable).length === o.items.length &&
+            Object.keys(a.damaged).length === o.items.length,
+        );
+        check(
+          await tx.warehouse.findFirst({
+            where: { businessId, id: a.warehouseId },
+          }),
+        );
         for (const i of o.items) {
           const v = i.variantId;
           const good = a.sellable[v],
