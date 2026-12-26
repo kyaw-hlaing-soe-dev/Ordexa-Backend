@@ -1,3 +1,4 @@
+import { orderCustomer } from '../../customers/index.js';
 import {
   BadRequestException,
   ConflictException,
@@ -169,16 +170,7 @@ export async function create(
     total > BigInt(Number.MAX_SAFE_INTEGER)
   )
     throw new BadRequestException();
-  const customer = await tx.customer.upsert({
-    where: { businessId_phone: { businessId, phone: input.phone } },
-    create: {
-      businessId,
-      name: input.customerName,
-      phone: input.phone,
-      address: input.deliveryAddress,
-    },
-    update: {},
-  });
+  const customer = await orderCustomer(tx, businessId, input);
   const order = await tx.order.create({
     data: {
       businessId,

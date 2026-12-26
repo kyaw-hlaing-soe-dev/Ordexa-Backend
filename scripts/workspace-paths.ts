@@ -45,6 +45,7 @@ function route(
   if (
     !admin &&
     path !== 'orders/contact' &&
+    !path.endsWith('/preview') &&
     (method === 'patch' || method === 'post') &&
     !/^(profile|members)/.test(path)
   )
@@ -60,11 +61,13 @@ function route(
     });
   const query = path.startsWith('sales-overview')
     ? salesQuery
-    : path === 'customers'
-      ? customers.customerListQuerySchema
-      : path.startsWith('inventory')
-        ? inventory.inventoryFilterSchema
-        : null;
+    : path === 'customers/{customerId}' && method === 'get'
+      ? z.object({ page: z.int().positive().optional() })
+      : path === 'customers'
+        ? customers.customerListQuerySchema
+        : path.startsWith('inventory')
+          ? inventory.inventoryFilterSchema
+          : null;
   if (method === 'get' && query)
     for (const [name, field] of Object.entries(query.shape))
       parameters.push({
@@ -84,9 +87,12 @@ function route(
         description: 'Successful response',
         content: {
           'application/json': {
-            schema: path.startsWith('sales-overview')
-              ? schema(z.object({ data: reportSchema }))
-              : { type: 'object', additionalProperties: true },
+            schema:
+              id === 'lookupOrderContact'
+                ? schema(z.object({ data: customers.contactResult }))
+                : path.startsWith('sales-overview')
+                  ? schema(z.object({ data: reportSchema }))
+                  : { type: 'object', additionalProperties: true },
           },
         },
       };
@@ -166,6 +172,18 @@ route(
 );
 route('get', 'warehouses', 'listWarehouses');
 route('post', 'warehouses', 'createWarehouse', inventory.createWarehouseSchema);
+route(
+  'post',
+  'customers/{customerId}/preview',
+  'previewCorrection',
+  customers.changeSchema,
+);
+route(
+  'post',
+  'customers/{customerId}/correct',
+  'correctCustomer',
+  customers.confirmSchema,
+);
 route('get', 'customers', 'listCustomers');
 route('get', 'customers/export.csv', 'exportCustomers');
 route('get', 'customers/{customerId}', 'getCustomer');
@@ -185,7 +203,7 @@ route(
   'post',
   'orders/contact',
   'lookupOrderContact',
-  z.object({ phone: z.string().trim().min(5).max(32) }),
+  customers.contactQuery,
   200,
 );
 route('get', 'orders/mine', 'myOrders');

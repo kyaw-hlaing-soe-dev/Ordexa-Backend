@@ -1,7 +1,10 @@
 import { z } from 'zod';
 const money = z.int().min(0).max(1e12);
 export const manual = z.object({
-  customerName: z.string().trim().min(1).max(160),
+  customerId: z.uuid().nullable(),
+  customerVersion: z.int().nonnegative().optional(),
+  addressIndex: z.int().nonnegative().optional(),
+  customerName: z.string().trim().min(1).max(180),
   phone: z.string().trim().min(5).max(32),
   deliveryAddress: z.string().max(500),
   discount: money,
