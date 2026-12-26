@@ -36,6 +36,8 @@ export const updateVariantSchema = z
     sku: text.optional(),
     label: z.string().max(160).nullable().optional(),
     price: priceString.optional(),
+    reorder: units.optional(),
+    locationAlerts: z.record(z.uuid(), units.nullable()).optional(),
   })
   .refine((value) => Object.keys(value).length > 0);
 export type UpdateVariantInput = z.infer<typeof updateVariantSchema>;

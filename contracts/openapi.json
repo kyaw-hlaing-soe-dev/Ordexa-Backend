@@ -1728,6 +1728,20 @@
                   "price": {
                     "type": "string",
                     "pattern": "^\\d{1,12}$"
+                  },
+                  "reorder": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000000
+                  },
+                  "locationAlerts": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "nullable": true,
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 10000000
+                    }
                   }
                 },
                 "additionalProperties": false

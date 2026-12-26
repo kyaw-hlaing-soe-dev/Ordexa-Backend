@@ -44,6 +44,7 @@ export class CatalogService {
         productId: variant.productId,
         sku: variant.sku,
         options: variant.options,
+        productName: variant.product.name,
         name: [variant.product.name, variant.label].filter(Boolean).join(' · '),
         price: variant.price.toString(),
         category: variant.product.category?.name ?? null,
@@ -242,10 +243,32 @@ export class CatalogService {
           if (!existing) {
             throw new NotFoundException('Product variant not found');
           }
+          if (
+            input.sku &&
+            (await tx.productVariant.findFirst({
+              where: {
+                businessId,
+                id: { not: variantId },
+                sku: { equals: input.sku, mode: 'insensitive' },
+              },
+            }))
+          )
+            throw new ConflictException('Duplicate SKU');
+          for (const [warehouseId, localAlert] of Object.entries(
+            input.locationAlerts ?? {},
+          )) {
+            const result = await tx.inventory.updateMany({
+              where: { businessId, variantId, warehouseId },
+              data: { localAlert },
+            });
+            if (!result.count)
+              throw new NotFoundException('Warehouse not found');
+          }
           const variant = await tx.productVariant.update({
             where: { businessId_id: { businessId, id: variantId } },
             data: {
               sku: input.sku,
+              shopAlert: input.reorder,
               label: input.label,
               price:
                 input.price === undefined ? undefined : BigInt(input.price),

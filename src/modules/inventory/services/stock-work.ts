@@ -133,6 +133,11 @@ export class StockWork {
             if (rows.length !== input.choices.length)
               throw new BadRequestException();
             await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${businessId},0))::text`;
+            const parents = rows.flatMap((r) =>
+              r.productId ? [r.productId] : [],
+            );
+            if (parents.length)
+              await tx.$queryRaw`SELECT id FROM products WHERE business_id=${businessId}::uuid AND id=ANY(${parents}::uuid[]) ORDER BY id FOR UPDATE`;
             const ids = rows.flatMap((r) => (r.variantId ? [r.variantId] : []));
             if (ids.length) {
               await tx.$queryRaw`SELECT id FROM product_variants WHERE business_id=${businessId}::uuid AND id=ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
