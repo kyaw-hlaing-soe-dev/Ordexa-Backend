@@ -1,3 +1,4 @@
+import { workflow } from '../src/modules/orders/dto/workflow.js';
 import { workSchema } from '../src/modules/inventory/dto/session.dto.js';
 import { z } from 'zod';
 import * as catalog from '../src/modules/inventory/dto/catalog.dto.js';
@@ -39,6 +40,7 @@ function route(
   );
   if (
     !admin &&
+    path !== 'orders/contact' &&
     (method === 'patch' || method === 'post') &&
     !/^(profile|members)/.test(path)
   )
@@ -46,7 +48,11 @@ function route(
       in: 'header',
       name: 'Idempotency-Key',
       required: true,
-      schema: schema(path === 'orders' ? z.uuid() : idempotencyKeySchema),
+      schema: schema(
+        path === 'orders' || path.endsWith('/workflow')
+          ? z.uuid()
+          : idempotencyKeySchema,
+      ),
     });
   const query =
     path === 'customers'
@@ -159,6 +165,16 @@ route(
 route('delete', 'customers/{customerId}', 'deleteCustomer');
 route('get', 'orders', 'listOrders');
 route('post', 'orders', 'createOrder', manual);
+route(
+  'post',
+  'orders/contact',
+  'lookupOrderContact',
+  z.object({ phone: z.string().trim().min(5).max(32) }),
+  200,
+);
+route('get', 'orders/mine', 'myOrders');
+route('get', 'orders/{orderId}/evidence/{eventId}', 'orderEvidence');
+route('post', 'orders/{orderId}/workflow', 'orderWorkflow', workflow, 200);
 route('get', 'orders/{orderId}', 'getOrder');
 route('post', 'orders/{orderId}/{action}', 'transitionOrder', undefined, 200);
 route('get', 'profile', 'getProfile');

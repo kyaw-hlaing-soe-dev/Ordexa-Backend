@@ -12,7 +12,7 @@ export async function orderSummary(
   });
   if (staff) return { orders, sales: null };
   const [result] = await tx.$queryRaw<{ sales: string }[]>`
- SELECT COALESCE(SUM(total),0)::text AS sales FROM orders
+ SELECT COALESCE(SUM(total - COALESCE((workflow->>'refunded')::bigint,0)),0)::text AS sales FROM orders
  WHERE business_id=${businessId}::uuid AND status='DELIVERED'
  AND delivered_at BETWEEN ${start} AND ${now}`;
   return { orders, sales: result.sales };
@@ -27,7 +27,7 @@ export async function attention(
   >`
  SELECT COUNT(*) FILTER(WHERE status='NEW')::int AS confirm,
  COUNT(*) FILTER(WHERE status IN ('CONFIRMED','PACKED'))::int AS ship,
- COUNT(*) FILTER(WHERE collection_status='OUTSTANDING')::int AS payment
+ COUNT(*) FILTER(WHERE collection_status='OUTSTANDING' AND workflow->>'payment' IS DISTINCT FROM 'courier')::int AS payment
  FROM orders WHERE business_id=${businessId}::uuid AND status<>'CANCELLED'
  AND (status IN ('NEW','CONFIRMED','PACKED') OR collection_status='OUTSTANDING')`;
   return (['confirm', 'ship', 'payment'] as const).map((key) => ({

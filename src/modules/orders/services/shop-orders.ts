@@ -23,7 +23,18 @@ const labels = {
   DELIVERED: 'Delivered',
   CANCELLED: 'Cancelled',
 } as const;
+import type { State } from './refunds.js';
 const include = {
+  events: {
+    orderBy: { version: 'asc' },
+    select: {
+      id: true,
+      kind: true,
+      createdAt: true,
+      data: true,
+      member: { select: { user: { select: { displayName: true } } } },
+    },
+  },
   customer: true,
   items: true,
   history: {
@@ -43,8 +54,15 @@ function present(o: Prisma.OrderGetPayload<{ include: typeof include }>) {
   return {
     id: o.id,
     businessId: o.businessId,
-    customerName: o.customer.name,
-    phone: o.customer.phone,
+    version: o.version,
+    workflow: o.workflow,
+    legacy: !o.creatorId,
+    events: o.events.map(({ member, ...e }) => ({
+      ...e,
+      actor: member.user.displayName,
+    })),
+    customerName: o.buyerName ?? o.customer.name,
+    phone: o.buyerPhone ?? o.customer.phone,
     orderNumber: o.number,
     createdAt: o.createdAt,
     deliveryAddress: o.deliveryAddress,
@@ -56,7 +74,9 @@ function present(o: Prisma.OrderGetPayload<{ include: typeof include }>) {
         ? 'Prepaid'
         : o.collectionStatus === 'REFUNDED'
           ? 'Refunded'
-          : 'COD',
+          : o.paymentMethod === 'Cash on Delivery'
+            ? 'COD'
+            : 'Unverified',
     orderStatus: labels[o.status],
     items,
     totalAmount: String(o.total),
@@ -72,13 +92,18 @@ function present(o: Prisma.OrderGetPayload<{ include: typeof include }>) {
     })),
   };
 }
-export async function list(tx: Tx, businessId: string) {
+export async function list(tx: Tx, businessId: string, creatorId?: string) {
   const rows = await tx.order.findMany({
-    where: { businessId },
+    where: { businessId, creatorId },
     include,
     orderBy: { createdAt: 'desc' },
   });
-  return rows.map(present);
+  return rows.map((o) => {
+    const r = present(o);
+    if (creatorId)
+      r.events = r.events.filter((e) => ['reject', 'submit'].includes(e.kind));
+    return r;
+  });
 }
 
 export async function getOrder(tx: Tx, businessId: string, id: string) {
@@ -109,6 +134,12 @@ export async function create(
     if (existing.commandHash !== commandHash) throw new ConflictException();
     return present(existing);
   }
+  if (
+    (input.paymentMethod === 'Cash on Delivery') !==
+      (input.paymentStatus === 'COD') ||
+    !input.deliveryAddress.trim()
+  )
+    throw new BadRequestException();
   const quantities = new Map<string, number>();
   for (const i of input.items)
     quantities.set(
@@ -156,8 +187,11 @@ export async function create(
       customerId: customer.id,
       total,
       paymentMethod: input.paymentMethod,
-      collectionStatus:
-        input.paymentStatus === 'Prepaid' ? 'COLLECTED' : 'OUTSTANDING',
+      creatorId: m.id,
+      buyerName: input.customerName,
+      buyerPhone: input.phone,
+      workflow: { payment: 'due' },
+      collectionStatus: 'OUTSTANDING',
       deliveryAddress: input.deliveryAddress,
       deliveryFee: BigInt(input.deliveryFee),
       discount: BigInt(input.discount),
@@ -175,6 +209,7 @@ export async function transition(
   id: string,
   next: OrderStatus,
   key: string,
+  version?: number,
 ) {
   const { businessId } = m;
   return withIdempotency(
@@ -182,17 +217,34 @@ export async function transition(
     m,
     'order.transition',
     key,
-    { orderId: id, status: next },
+    { orderId: id, status: next, version },
     async () => {
       const where = { businessId_id: { businessId, id } };
       const order = await tx.order.findUnique({ where, include });
       if (!order) throw new NotFoundException();
+      if (version !== undefined && version !== order.version)
+        throw new ConflictException();
       if (order.status === next) return present(order);
       if (!canTransition(order.status, next)) throw new ConflictException();
+      const state = order.workflow as State;
+      if (
+        !order.creatorId ||
+        state.pending ||
+        (next === 'CONFIRMED' &&
+          order.paymentMethod !== 'Cash on Delivery' &&
+          state.payment !== 'paid') ||
+        (next === 'DELIVERED' && state.shipping !== 'sent') ||
+        (next === 'CANCELLED' && (state.shipping || state.payment === 'review'))
+      )
+        throw new ConflictException();
+      if (next === 'DELIVERED') state.shipping = 'delivered';
+      state.waiting = false;
       const result = await tx.order.updateMany({
-        where: { businessId, id, status: order.status },
+        where: { businessId, id, version: order.version, status: order.status },
         data: {
           status: next,
+          workflow: state,
+          version: { increment: 1 },
           deliveredAt: next === 'DELIVERED' ? new Date() : null,
         },
       });
@@ -202,12 +254,15 @@ export async function transition(
         for (const item of order.items.sort((a, b) =>
           a.variantId.localeCompare(b.variantId),
         )) {
+          const remaining =
+            item.quantity - (state.excluded?.[item.variantId] ?? 0);
+          if (!remaining) continue;
           await moveAcrossWarehouses(
             tx,
             businessId,
             m.id,
             item.variantId,
-            item.quantity,
+            remaining,
             'Order confirmed',
             id,
           );
