@@ -4,7 +4,15 @@ import {
   ConflictException,
   NotFoundException,
 } from '@nestjs/common';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import {
+  configuredOrderPrefix,
+  orderNumber,
+} from '../../../common/order-number.js';
+import {
+  defaultShopSettings,
+  shopSettingsSchema,
+} from '../../../common/shop-settings.js';
 import type { z } from 'zod';
 export { manual } from '../dto/manual.dto.js';
 import { manual } from '../dto/manual.dto.js';
@@ -135,10 +143,28 @@ export async function create(
     if (existing.commandHash !== commandHash) throw new ConflictException();
     return present(existing);
   }
+  const businessProfile = await tx.businessProfile.findUnique({
+    where: { businessId },
+    select: { details: true },
+  });
+  const profileDetails =
+    businessProfile?.details &&
+    typeof businessProfile.details === 'object' &&
+    !Array.isArray(businessProfile.details)
+      ? (businessProfile.details as Record<string, unknown>)
+      : {};
+  const storedSettings = shopSettingsSchema.safeParse(profileDetails.settings);
+  const settings = storedSettings.success
+    ? storedSettings.data
+    : defaultShopSettings;
   if (
     (input.paymentMethod === 'Cash on Delivery') !==
       (input.paymentStatus === 'COD') ||
-    !input.deliveryAddress.trim()
+    !input.deliveryAddress.trim() ||
+    !settings.deliveryEnabled ||
+    !settings.paymentMethods.includes(
+      input.paymentMethod as (typeof settings.paymentMethods)[number],
+    )
   )
     throw new BadRequestException();
   const quantities = new Map<string, number>();
@@ -176,7 +202,7 @@ export async function create(
       businessId,
       commandKey,
       commandHash,
-      number: randomUUID().slice(0, 12),
+      number: orderNumber(configuredOrderPrefix(businessProfile?.details)),
       customerId: customer.id,
       total,
       paymentMethod: input.paymentMethod,

@@ -1,4 +1,9 @@
 import { z } from 'zod';
+export {
+  defaultShopSettings,
+  shopSettingsSchema,
+  type ShopSettings,
+} from '../../common/shop-settings.js';
 const text = z.string().max(1000);
 export const profileSchema = z.strictObject({
   name: z.string().trim().min(1).max(160),

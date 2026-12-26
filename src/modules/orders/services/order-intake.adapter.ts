@@ -5,7 +5,15 @@ import {
   Injectable,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import {
+  configuredOrderPrefix,
+  orderNumber,
+} from '../../../common/order-number.js';
+import {
+  defaultShopSettings,
+  shopSettingsSchema,
+} from '../../../common/shop-settings.js';
 import type { Prisma } from '../../../generated/prisma/client.js';
 import { PrismaService } from '../../../infrastructure/database/prisma.service.js';
 import { moveAcrossWarehouses } from '../../inventory/index.js';
@@ -175,12 +183,33 @@ export class OrderIntakeAdapter implements OrderIntakePort {
       deliveryAddress: input.customer.deliveryAddress,
     });
 
+    const businessProfile = await tx.businessProfile.findUnique({
+      where: { businessId: input.businessId },
+      select: { details: true },
+    });
+    const profileDetails =
+      businessProfile?.details &&
+      typeof businessProfile.details === 'object' &&
+      !Array.isArray(businessProfile.details)
+        ? (businessProfile.details as Record<string, unknown>)
+        : {};
+    const storedSettings = shopSettingsSchema.safeParse(
+      profileDetails.settings,
+    );
+    const settings = storedSettings.success
+      ? storedSettings.data
+      : defaultShopSettings;
+    if (
+      !settings.deliveryEnabled ||
+      !settings.paymentMethods.includes('Cash on Delivery')
+    )
+      throw new BadRequestException('Shop settings do not allow this order');
     const order = await tx.order.create({
       data: {
         businessId: input.businessId,
         commandKey,
         commandHash,
-        number: randomUUID().slice(0, 12),
+        number: orderNumber(configuredOrderPrefix(businessProfile?.details)),
         customerId: customer.id,
         creatorId: actor.id,
         buyerName: input.customer.name,

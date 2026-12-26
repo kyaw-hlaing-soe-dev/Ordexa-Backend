@@ -58,6 +58,9 @@ function makeTx(overrides: Record<string, unknown> = {}) {
     customer: {
       create: createCustomer,
     },
+    businessProfile: {
+      findUnique: vi.fn().mockResolvedValue(null),
+    },
     ...overrides,
   } as unknown as Prisma.TransactionClient;
 }

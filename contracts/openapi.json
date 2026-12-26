@@ -3335,6 +3335,113 @@
         }
       }
     },
+    "/api/v1/businesses/{businessId}/profile/settings": {
+      "get": {
+        "operationId": "getBusinessSettings",
+        "security": [{ "bearer": [] }],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "businessId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": { "schema": { "type": "object", "additionalProperties": true } }
+            }
+          },
+          "400": { "description": "Invalid request" },
+          "401": { "description": "Invalid session" },
+          "403": { "description": "Insufficient shop access" },
+          "404": { "description": "Resource unavailable" },
+          "409": { "description": "Conflicting change" },
+          "429": { "description": "Rate limited" }
+        }
+      },
+      "patch": {
+        "operationId": "updateBusinessSettings",
+        "security": [{ "bearer": [] }],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "businessId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "paymentMethods": {
+                    "minItems": 1,
+                    "maxItems": 6,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "KPay",
+                        "WavePay",
+                        "CB Pay",
+                        "AYA Pay",
+                        "Cash on Delivery",
+                        "Bank Transfer"
+                      ]
+                    }
+                  },
+                  "deliveryEnabled": { "type": "boolean" },
+                  "defaultDeliveryFee": { "type": "integer", "minimum": 0, "maximum": 1000000000 },
+                  "defaultWarehouseId": {
+                    "nullable": true,
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "orderPrefix": { "type": "string", "pattern": "^[A-Z0-9]{1,8}$" }
+                },
+                "required": [
+                  "paymentMethods",
+                  "deliveryEnabled",
+                  "defaultDeliveryFee",
+                  "defaultWarehouseId",
+                  "orderPrefix"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": { "schema": { "type": "object", "additionalProperties": true } }
+            }
+          },
+          "400": { "description": "Invalid request" },
+          "401": { "description": "Invalid session" },
+          "403": { "description": "Insufficient shop access" },
+          "404": { "description": "Resource unavailable" },
+          "409": { "description": "Conflicting change" },
+          "429": { "description": "Rate limited" }
+        }
+      }
+    },
     "/api/v1/businesses/{businessId}/members": {
       "get": {
         "operationId": "listMembers",

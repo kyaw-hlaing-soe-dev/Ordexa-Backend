@@ -99,7 +99,7 @@ Remaining issues: no schema changes, so custom catalog-free items (`OrderItem.va
 | Roadmap phase | Local implementation status | Remaining gate |
 |---|---|---|
 | 1 · Access and demo removal | Production access gates are in the frontend; backend session, membership and trial enforcement remain active. | Verify production Clerk configuration and real account recovery/session behavior. |
-| 2 · Shop setup and authorization | Business identity profile, tenant-scoped member roles, audit events and owner-only Clerk invitations are implemented. | Payment, delivery and order-number settings are incomplete; no connected staging Clerk instance is available for invite lifecycle verification. |
+| 2 · Shop setup and authorization | Business identity profile, tenant-scoped member roles, owner-only Clerk invitations and an audited shop settings workflow now cover payment methods, delivery enablement/fee, default warehouse and order prefix. New orders honor allowed payment methods and the prefix. | Verify provider invitation lifecycle in staging; owner and employee settings behavior still needs hosted acceptance. |
 | 3 · API and real data | OpenAPI invitation contract is synchronized; local contract, API and database coverage exists. | Complete hosted authenticated workflow verification and remaining response-contract typing. |
 | 4–6 · Operations, finance and reporting | Product, stock, customer, order, payment/refund and reporting services are present with transactional and local database coverage. | Real merchant reconciliation and hosted provider/data verification are not complete. |
 | 7 · UI and responsive behavior | Frontend local bilingual viewport coverage is recorded in its tracker. | Physical-device, zoom and print validation remain pending. |
@@ -110,3 +110,9 @@ Remaining issues: no schema changes, so custom catalog-free items (`OrderItem.va
 | 12 · Production and pilot | No production database migration or deployment is recorded. | Requires real provider/hosting configuration, owner shop data setup, monitored deployment and the seven-day owner pilot. |
 
 Current local checks for the invitation and authorization changes: lint, typecheck, 108 Vitest tests and Nest build passed. Frontend checks passed with 104 Vitest tests and a 783.64 kB main chunk warning. These are local results, not hosted or production acceptance.
+
+## 2026-12-27 — Shop operations settings
+
+Added owner-only audited settings persistence on the existing business profile JSON record, with tenant validation for default warehouse selection. Supported payment methods and delivery enablement are enforced when creating manual and Telegram orders; configured prefixes are used in new order numbers. The frontend settings page is bilingual, saves the selected methods, delivery fee, warehouse and prefix, and uses the saved fee/payment options for new manual orders. MMK and Asia/Yangon remain fixed; display language stays a per-user preference.
+
+Checks: backend lint, typecheck and 112 Vitest tests passed. Frontend format check, typecheck, lint, 106 Vitest tests and production build passed. Frontend and backend OpenAPI contracts match. Hosted settings, role and order flows remain unverified.

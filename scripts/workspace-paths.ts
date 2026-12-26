@@ -9,7 +9,7 @@ import * as catalog from '../src/modules/inventory/dto/catalog.dto.js';
 import * as inventory from '../src/modules/inventory/dto/inventory.dto.js';
 import * as customers from '../src/modules/customers/dto/customer.dto.js';
 import { manual } from '../src/modules/orders/dto/manual.dto.js';
-import { profileSchema } from '../src/modules/business-profile/profile.dto.js';
+import * as profile from '../src/modules/business-profile/profile.dto.js';
 import {
   memberInvitation,
   memberUpdate,
@@ -278,7 +278,14 @@ route('post', 'orders/{orderId}/workflow', 'orderWorkflow', workflow, 200);
 route('get', 'orders/{orderId}', 'getOrder');
 route('post', 'orders/{orderId}/{action}', 'transitionOrder', undefined, 200);
 route('get', 'profile', 'getProfile');
-route('patch', 'profile', 'updateProfile', profileSchema);
+route('patch', 'profile', 'updateProfile', profile.profileSchema);
+route('get', 'profile/settings', 'getBusinessSettings');
+route(
+  'patch',
+  'profile/settings',
+  'updateBusinessSettings',
+  profile.shopSettingsSchema,
+);
 route('get', 'members', 'listMembers');
 route('patch', 'members/{memberId}', 'updateMember', memberUpdate);
 route('get', 'invitations', 'listInvitations');
