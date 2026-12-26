@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Run in the protected host release directory. No secrets in release manifests.
+set -euo pipefail
+umask 077
+exec 9>.staging.lock
+flock -n 9
+candidate=${1:?Supply a release manifest}
+: "${PILOT_BUSINESS_ID:?}" "${PUBLIC_ORIGIN:?}" "${BACKUP_PROOF:?}"
+[[ $PUBLIC_ORIGIN == https://* && -s "$BACKUP_PROOF" ]]
+[[ -n $(find "$BACKUP_PROOF" -type f -mmin -60 -print -quit) ]]
+[[ -x ./authenticated-smoke && -s runtime.env && -s migration.env ]]
+if grep -Eq '^DIRECT_URL=' runtime.env; then exit 2; fi
+load_pair(){
+  local file=$1 field image
+  for field in API_IMAGE WEB_IMAGE MIGRATION_IMAGE; do
+    image=$(sed -n "s/^$field=//p" "$file")
+    [[ $image =~ ^[a-z0-9./:_-]+@sha256:[a-f0-9]{64}$ ]] || return 1
+    export "$field=$image"
+  done
+}
+compose(){ docker compose -f compose.staging.yaml "$@"; }
+start_pair(){
+  compose up -d --wait --wait-timeout 120 backend web &&
+  curl -fsS --max-time 10 "$PUBLIC_ORIGIN/businesses/$PILOT_BUSINESS_ID/products" >/dev/null &&
+  ./authenticated-smoke "$PUBLIC_ORIGIN" "$PILOT_BUSINESS_ID"
+}
+load_pair "$candidate"
+compose --profile migration pull
+compose run --rm migrate
+if ! start_pair; then
+  echo "Release failed. Rollback requires an explicitly compatible previous pair." >&2
+  if [[ -s current.images && ${PREVIOUS_SCHEMA_COMPATIBLE:-} == yes ]]; then
+    load_pair current.images
+    start_pair
+  else
+    compose stop web
+  fi
+  exit 1
+fi
+[[ ! -f current.images ]] || cp current.images previous.images
+printf 'API_IMAGE=%s\nWEB_IMAGE=%s\nMIGRATION_IMAGE=%s\n' "$API_IMAGE" "$WEB_IMAGE" "$MIGRATION_IMAGE" >next.images
+mv next.images current.images
