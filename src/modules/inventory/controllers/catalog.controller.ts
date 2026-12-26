@@ -17,6 +17,7 @@ import { parse } from '../../../common/pipes/parse.js';
 import { SessionAuthGuard, type SessionRequest } from '../../auth/index.js';
 import {
   adjustVariantStockSchema,
+  batchSchema,
   createCategorySchema,
   createProductSchema,
   createVariantSchema,
@@ -57,6 +58,20 @@ export class CatalogController {
     return this.catalog.createCategory(req, businessId, commandKey, input);
   }
 
+  @Post('batch')
+  batch(
+    @Param('businessId') id: string,
+    @Req() req: SessionRequest,
+    @Headers('idempotency-key') key: string,
+    @Body() body: unknown,
+  ) {
+    return this.catalog.batch(
+      req,
+      id,
+      parseIdempotencyKey(key),
+      parse(batchSchema, body),
+    );
+  }
   @Post()
   create(
     @Param('businessId') businessId: string,

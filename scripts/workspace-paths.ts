@@ -97,6 +97,7 @@ function route(
     },
   };
 }
+route('post', 'products/batch', 'createProductBatch', catalog.batchSchema);
 route('get', 'products', 'listProducts');
 route('post', 'products', 'createProduct', catalog.createProductSchema);
 route('get', 'products/categories', 'listCategories');

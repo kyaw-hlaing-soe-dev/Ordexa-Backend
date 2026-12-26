@@ -9,7 +9,13 @@ export async function lowStock(
       variantId: true,
       available: true,
       reorder: true,
-      variant: { select: { label: true, product: { select: { name: true } } } },
+      variant: {
+        select: {
+          shopAlert: true,
+          label: true,
+          product: { select: { name: true } },
+        },
+      },
     },
   });
   const grouped = new Map<
@@ -24,7 +30,7 @@ export async function lowStock(
       reorder: 0,
     };
     value.remaining += row.available;
-    value.reorder += row.reorder;
+    value.reorder = row.variant.shopAlert ?? value.reorder + row.reorder;
     grouped.set(row.variantId, value);
   }
   return [...grouped.values()]
