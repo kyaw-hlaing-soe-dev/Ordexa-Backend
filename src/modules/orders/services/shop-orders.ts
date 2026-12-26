@@ -36,7 +36,7 @@ const include = {
       member: { select: { user: { select: { displayName: true } } } },
     },
   },
-  customer: true,
+
   items: true,
   history: {
     orderBy: { createdAt: 'asc' },
@@ -62,8 +62,8 @@ function present(o: Prisma.OrderGetPayload<{ include: typeof include }>) {
       ...e,
       actor: member.user.displayName,
     })),
-    customerName: o.buyerName ?? o.customer.name,
-    phone: o.buyerPhone ?? o.customer.phone,
+    customerName: o.buyerName ?? '—',
+    phone: o.buyerPhone,
     orderNumber: o.number,
     createdAt: o.createdAt,
     deliveryAddress: o.deliveryAddress,

@@ -8,6 +8,8 @@ export const historySchema = z.object({
   gross: z.string(),
   net: z.string(),
   paid: z.string(),
+  digital: z.string(),
+  cod: z.string(),
   refunds: z.string(),
   deliveryRefunds: z.string(),
   due: z.string(),
@@ -34,7 +36,7 @@ export async function customerHistory(
 ) {
   const [result] = await tx.$queryRaw<{ summary: unknown }[]>`
  WITH purchases AS (
- SELECT o.id,o.version,o.number,o.status,o.buyer_name,o.buyer_phone,o.created_at,o.total,
+ SELECT o.id,o.version,o.number,o.status,o.buyer_name,o.buyer_phone,o.created_at,o.total,o.payment_method,
  (o.status='DELIVERED' AND o.delivered_at IS NOT NULL) AS delivered,
  o.creator_id IS NULL OR (o.status='DELIVERED' AND o.delivered_at IS NULL) AS unknown,
  COALESCE((o.workflow->>'refunded')::numeric,0) AS refunded,
@@ -50,6 +52,8 @@ export async function customerHistory(
  'gross',COALESCE(sum(total) FILTER(WHERE delivered),0)::text,
  'deliveryRefunds',COALESCE(sum(refunded) FILTER(WHERE delivered),0)::text,
  'net',COALESCE(sum(total-refunded) FILTER(WHERE delivered),0)::text,
+ 'digital',COALESCE(sum(total) FILTER(WHERE received AND payment_method<>'Cash on Delivery'),0)::text,
+ 'cod',COALESCE(sum(total) FILTER(WHERE received AND payment_method='Cash on Delivery'),0)::text,
  'paid',(COALESCE(sum(total) FILTER(WHERE received),0)-COALESCE(sum(refunded),0))::text,
  'refunds',COALESCE(sum(refunded),0)::text,
  'due',COALESCE(sum(total) FILTER(WHERE delivered AND NOT received AND NOT unknown),0)::text,

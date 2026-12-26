@@ -762,6 +762,31 @@ try {
     await write('/orders', { ...repeat, customerId: undefined }).expect(400);
     await write('/orders', repeat, randomUUID(), 'staff').expect(201);
     assert.equal((await buyer()).history.count, 2);
+    const addressEdit = (version: number) =>
+      api
+        .patch(base + buyerPath)
+        .set('Authorization', owner)
+        .set('Idempotency-Key', randomUUID())
+        .send({ version, addresses: [] });
+    const edits = await Promise.all([
+      addressEdit(combined.version),
+      addressEdit(combined.version),
+    ]);
+    assert.deepEqual(
+      edits.map((r) => r.status).sort((a, b) => a - b),
+      [200, 409],
+    );
+    const cleared = await buyer();
+    assert.equal(cleared.address, null);
+    assert.deepEqual(cleared.addresses, []);
+    assert.equal(
+      (await read('/orders/' + id)).body.data.deliveryAddress,
+      'Yangon',
+    );
+    await api
+      .delete(base + buyerPath)
+      .set('Authorization', owner)
+      .expect(409);
     console.log('Customer corrections and checkout passed');
   }
   // Webhook delivery is receipt-only until Telegram processing is implemented.
@@ -968,6 +993,14 @@ try {
   const full = (await read(reports + '/export' + feb).expect(200)).body.data;
   assert.equal(full.rows.length, 10001);
   assert.deepEqual(pageTwo.rows, full.rows.slice(25, 50));
+  const started = performance.now();
+  const large = await buyer(buyerPath + '?page=2');
+  assert.equal(large.history.rows.length, 20);
+  assert.equal(large.history.count, 10003);
+  console.log(
+    '10k customer profile ms',
+    Math.round(performance.now() - started),
+  );
   console.log('Stack checks passed');
 } finally {
   await app.close();

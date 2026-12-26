@@ -195,6 +195,7 @@ export class CustomersService {
 
   remove(req: SessionRequest, businessId: string, customerId: string) {
     return this.shop.run(req, businessId, 'manage', async (tx) => {
+      await tx.$queryRaw`SELECT id FROM customers WHERE business_id=${businessId}::uuid AND id=${customerId}::uuid FOR UPDATE`;
       const customer = await tx.customer.findFirst({
         where: { businessId, id: customerId, mergedInto: null },
         select: {
@@ -203,7 +204,21 @@ export class CustomersService {
         },
       });
       if (!customer) throw new NotFoundException();
-      if (customer._count.orders || customer._count.sources) {
+      if (
+        customer._count.orders ||
+        customer._count.sources ||
+        (await tx.businessAuditLog.findFirst({
+          where: {
+            businessId,
+            resourceType: 'customer',
+            OR: [
+              { resourceId: customerId },
+              { previousValues: { path: ['sourceId'], equals: customerId } },
+            ],
+          },
+          select: { id: true },
+        }))
+      ) {
         throw new ConflictException('Customer has order history');
       }
       await tx.customer.delete({

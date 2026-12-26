@@ -22,6 +22,45 @@ function schema(input: z.ZodType) {
   });
   return result;
 }
+import { historySchema } from '../src/modules/customers/repositories/customer-history.js';
+const buyer = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  phone: z.string().nullable(),
+  address: z.string().nullable(),
+  createdAt: z.string(),
+  version: z.int(),
+  addresses: customers.addressBook,
+});
+const responseModels: Record<string, z.ZodType> = {
+  lookupOrderContact: customers.contactResult,
+  createCustomer: buyer,
+  updateCustomer: buyer,
+  getCustomer: buyer.extend({
+    history: historySchema,
+    audit: z.array(
+      z.object({
+        action: z.string(),
+        reason: z.string().nullable(),
+        actorId: z.uuid(),
+        createdAt: z.string(),
+        actor: z.object({
+          user: z.object({ displayName: z.string().nullable() }),
+        }),
+      }),
+    ),
+  }),
+  previewCorrection: z.object({
+    preview: z.string(),
+    count: z.int(),
+    net: z.string(),
+    paid: z.string(),
+    combinedCount: z.int(),
+    combinedNet: z.string(),
+    combinedPaid: z.string(),
+  }),
+  correctCustomer: z.object({ id: z.uuid() }),
+};
 const paths: Record<string, Record<string, object>> = {};
 const action = z.enum(['confirm', 'pack', 'deliver', 'cancel']);
 function route(
@@ -87,12 +126,11 @@ function route(
         description: 'Successful response',
         content: {
           'application/json': {
-            schema:
-              id === 'lookupOrderContact'
-                ? schema(z.object({ data: customers.contactResult }))
-                : path.startsWith('sales-overview')
-                  ? schema(z.object({ data: reportSchema }))
-                  : { type: 'object', additionalProperties: true },
+            schema: responseModels[id]
+              ? schema(z.object({ data: responseModels[id] }))
+              : path.startsWith('sales-overview')
+                ? schema(z.object({ data: reportSchema }))
+                : { type: 'object', additionalProperties: true },
           },
         },
       };

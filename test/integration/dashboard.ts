@@ -87,6 +87,7 @@ try {
   const order = {
     businessId: shop,
     customerId,
+    buyerName: 'မစုစု',
     total: 9007199254740993n,
     paymentMethod: 'COD',
   };
