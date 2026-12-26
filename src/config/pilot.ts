@@ -21,7 +21,10 @@ export function pilotPolicy(raw?: string, orders = false) {
     if (method === 'POST' && path === '/api/v1/auth/sync') return true;
     return (
       path.startsWith(prefix) &&
-      ((orders && /^orders(\/|$)/.test(path.slice(prefix.length))) ||
+      ((orders &&
+        method === 'GET' &&
+        /^sales-overview(\/export)?$/.test(path.slice(prefix.length))) ||
+        (orders && /^orders(\/|$)/.test(path.slice(prefix.length))) ||
         /^(products|inventory|warehouses|dashboard)(\/|$)/.test(
           path.slice(prefix.length),
         ))

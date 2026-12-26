@@ -27,3 +27,11 @@ it('keeps staging orders inside the assigned shop', () => {
     false,
   );
 });
+it('exposes read-only reports only for staging orders', () => {
+  const id = randomUUID(),
+    path = '/api/v1/businesses/' + id + '/sales-overview';
+  expect(pilotPolicy(id)('GET', path)).toBe(false);
+  expect(pilotPolicy(id, true)('GET', path + '/export')).toBe(true);
+  expect(pilotPolicy(id, true)('POST', path)).toBe(false);
+  expect(pilotPolicy(randomUUID(), true)('GET', path)).toBe(false);
+});
