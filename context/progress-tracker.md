@@ -116,3 +116,7 @@ Current local checks for the invitation and authorization changes: lint, typeche
 Added owner-only audited settings persistence on the existing business profile JSON record, with tenant validation for default warehouse selection. Supported payment methods and delivery enablement are enforced when creating manual and Telegram orders; configured prefixes are used in new order numbers. The frontend settings page is bilingual, saves the selected methods, delivery fee, warehouse and prefix, and uses the saved fee/payment options for new manual orders. MMK and Asia/Yangon remain fixed; display language stays a per-user preference.
 
 Checks: backend lint, typecheck and 112 Vitest tests passed. Frontend format check, typecheck, lint, 106 Vitest tests and production build passed. Frontend and backend OpenAPI contracts match. Hosted settings, role and order flows remain unverified.
+
+## 2026-12-27 — Nest watch startup
+
+The Nest CLI watch runner was spawning `dist/main` even though TypeScript emits `dist/main.js`. Set the CLI entry file to `main.js` and corrected `start:prod`. Runtime startup also exposed that AdminModule could resolve SessionAuthGuard but not its PrismaService dependency; AuthModule now re-exports PrismaModule. `PORT=0 npm run start:dev` compiled, initialized all modules, mapped routes and reached successful Nest application startup. The process was stopped after verification. No hosted service was changed.
