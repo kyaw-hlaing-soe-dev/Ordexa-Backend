@@ -1,3 +1,4 @@
+import { orderCustomer } from '../../customers/index.js';
 import {
   BadRequestException,
   Inject,
@@ -38,7 +39,9 @@ export class OrderIntakeAdapter implements OrderIntakePort {
     tx?: Prisma.TransactionClient,
   ): Promise<CreateConfirmedOrderIntakeResult> {
     if (tx) return this.create(input, tx);
-    return this.db.$transaction((transaction) => this.create(input, transaction));
+    return this.db.$transaction((transaction) =>
+      this.create(input, transaction),
+    );
   }
 
   private async create(
@@ -51,7 +54,9 @@ export class OrderIntakeAdapter implements OrderIntakePort {
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${input.businessId + ':' + commandKey}, 0))::text`;
 
     const existing = await tx.order.findUnique({
-      where: { businessId_commandKey: { businessId: input.businessId, commandKey } },
+      where: {
+        businessId_commandKey: { businessId: input.businessId, commandKey },
+      },
       select: { id: true },
     });
     if (existing)
@@ -161,20 +166,13 @@ export class OrderIntakeAdapter implements OrderIntakePort {
       )
       .digest('hex');
 
-    const customer = await tx.customer.upsert({
-      where: {
-        businessId_phone: {
-          businessId: input.businessId,
-          phone: input.customer.phone,
-        },
-      },
-      create: {
-        businessId: input.businessId,
-        name: input.customer.name,
-        phone: input.customer.phone,
-        address: input.customer.deliveryAddress,
-      },
-      update: {},
+    // This channel has no seller-selected profile ID. Do not infer identity
+    // from a shared phone. Receipt replay was handled before any writes.
+    const customer = await orderCustomer(tx, input.businessId, {
+      customerId: null,
+      customerName: input.customer.name,
+      phone: input.customer.phone,
+      deliveryAddress: input.customer.deliveryAddress,
     });
 
     const order = await tx.order.create({
