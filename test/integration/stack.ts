@@ -558,12 +558,18 @@ try {
     flow(duplicate.id, 0, 'submit', contested, 'staff'),
     flow(duplicate.id, 0, 'submit', contested, 'staff'),
   ]);
-  assert.deepEqual(concurrent.map((r) => r.status).sort(), [200, 409]);
+  assert.deepEqual(
+    concurrent.map((r) => r.status).sort((a, b) => a - b),
+    [200, 409],
+  );
   const approvals = await Promise.all([
     flow(duplicate.id, 1, 'verify', verification),
     flow(duplicate.id, 1, 'verify', verification, 'manager'),
   ]);
-  assert.deepEqual(approvals.map((r) => r.status).sort(), [200, 409]);
+  assert.deepEqual(
+    approvals.map((r) => r.status).sort((a, b) => a - b),
+    [200, 409],
+  );
   await action(paid.id, 'confirm').expect(409);
   await flow(paid.id, 4, 'wait').expect(200);
   assert.equal(await quantity(), 15);
@@ -762,7 +768,72 @@ try {
       },
     );
     console.log(stdout);
+    browserMode = false;
   }
+  // Yangon midnight separates sales, while a later refund changes only the original sale.
+  const { customerId, creatorId, paymentMethod } =
+    await db.order.findFirstOrThrow({ where: { businessId: shop, id } });
+  assert.ok(creatorId);
+  const historyOrder = {
+    businessId: shop,
+    customerId,
+    creatorId,
+    paymentMethod,
+    status: 'DELIVERED' as const,
+    total: 50000n,
+  };
+  const before = new Date('2024-01-31T17:29:59Z');
+  const after = new Date('2024-01-31T17:30:00Z');
+  const original = await db.order.create({
+    data: {
+      ...historyOrder,
+      number: 'history-first',
+      createdAt: before,
+      deliveredAt: before,
+      workflow: { refunded: 10000 },
+    },
+  });
+  await db.orderEvent.create({
+    data: {
+      businessId: shop,
+      orderId: original.id,
+      memberId: creatorId,
+      version: 1,
+      kind: 'refund',
+      createdAt: after,
+      data: { quote: { amount: 10000 } },
+    },
+  });
+  await db.order.createMany({
+    data: Array.from({ length: 10000 }, (_, i) => ({
+      ...historyOrder,
+      number: 'history-' + i,
+      createdAt: after,
+      deliveredAt: after,
+    })),
+  });
+  const jan = (
+    await read(
+      reports + '?from=2024-01-31&to=2024-01-31&search=history-',
+    ).expect(200)
+  ).body.data;
+  assert.equal(jan.sales, '40000');
+  assert.equal(jan.refunds, '0');
+  const feb = '?from=2024-02-01&to=2024-02-01&search=history-';
+  const startReport = performance.now();
+  const pageTwo = (await read(reports + feb + '&page=2').expect(200)).body.data;
+  console.log(
+    '10k sales report ms',
+    Math.round(performance.now() - startReport),
+  );
+  assert.equal(pageTwo.sales, '500000000');
+  assert.deepEqual(pageTwo.daily, [{ date: '2024-02-01', sales: '500000000' }]);
+  assert.equal(pageTwo.refunds, '10000');
+  assert.equal(pageTwo.count, 10001);
+  assert.equal(pageTwo.rows.length, 25);
+  const full = (await read(reports + '/export' + feb).expect(200)).body.data;
+  assert.equal(full.rows.length, 10001);
+  assert.deepEqual(pageTwo.rows, full.rows.slice(25, 50));
   console.log('Stack checks passed');
 } finally {
   await app.close();

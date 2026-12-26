@@ -67,14 +67,14 @@ WITH shop AS (
  CASE WHEN workflow->>'feeReturned'='true' THEN 0 ELSE delivery_fee END AS fee
  FROM shop WHERE status='DELIVERED' AND delivered_at>=${start} AND delivered_at<${end}
 ), events AS (
- SELECT e.id,e.kind,e.order_id,e.created_at,
+ SELECT e.id,e.kind,e.order_id,e.created_at,s.number,s.payment_method,
  CASE WHEN e.kind='refund' THEN (e.data->'quote'->>'amount')::bigint ELSE s.total END AS amount
  FROM order_events e JOIN shop s ON e.order_id=s.id
  WHERE e.business_id=${businessId}::uuid AND e.created_at<${end}
  AND e.kind IN ('verify','collect','settle','refund')
 ), ledger AS (
- SELECT id,id AS order_id,delivered_at AS moment,'sale' AS kind,net AS amount FROM delivered
- UNION ALL SELECT id,order_id,created_at,kind,amount FROM events WHERE created_at>=${start}
+ SELECT id,id AS order_id,delivered_at AS moment,'sale' AS kind,net AS amount,number,payment_method FROM delivered
+ UNION ALL SELECT id,order_id,created_at,kind,amount,number,payment_method FROM events WHERE created_at>=${start}
 ), balances AS (
  SELECT s.id,s.total,s.creator_id,
  bool_or(e.kind='collect') AS collected,bool_or(e.kind='settle') AS settled,bool_or(e.kind='verify') AS verified
@@ -96,8 +96,8 @@ WITH shop AS (
  SELECT to_char(delivered_at AT TIME ZONE 'Asia/Yangon','YYYY-MM-DD') AS day,sum(net) AS sales
  FROM delivered GROUP BY 1
 ), details AS (
- SELECT l.id,l.order_id AS "orderId",s.number,l.moment AS "at",l.kind,s.payment_method AS method,l.amount::text AS amount
- FROM ledger l JOIN shop s ON s.id=l.order_id
+ SELECT l.id,l.order_id AS "orderId",l.number,l.moment AS "at",l.kind,l.payment_method AS method,l.amount::text AS amount
+ FROM ledger l
  ORDER BY l.moment DESC,l.id DESC LIMIT ${all ? null : 25}::int OFFSET ${all ? 0 : ((q.page ?? 1) - 1) * 25}::int
 )
 SELECT jsonb_build_object(
