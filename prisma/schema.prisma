@@ -413,7 +413,6 @@ model Customer {
   orders     Order[]
 
   @@id([businessId, id])
-  @@unique([businessId, phone])
   @@index([businessId, createdAt])
   @@map("customers")
 }
