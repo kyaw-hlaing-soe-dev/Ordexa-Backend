@@ -10,7 +10,10 @@ import * as inventory from '../src/modules/inventory/dto/inventory.dto.js';
 import * as customers from '../src/modules/customers/dto/customer.dto.js';
 import { manual } from '../src/modules/orders/dto/manual.dto.js';
 import { profileSchema } from '../src/modules/business-profile/profile.dto.js';
-import { memberUpdate } from '../src/modules/memberships/member.dto.js';
+import {
+  memberInvitation,
+  memberUpdate,
+} from '../src/modules/memberships/member.dto.js';
 import { reason, grant, revoke } from '../src/modules/admin/dto/access.dto.js';
 import { platformSettingsSchema } from '../src/modules/admin/dto/admin.dto.js';
 import { idempotencyKeySchema } from '../src/common/pipes/idempotency-key.js';
@@ -60,6 +63,25 @@ const responseModels: Record<string, z.ZodType> = {
     combinedPaid: z.string(),
   }),
   correctCustomer: z.object({ id: z.uuid() }),
+  listInvitations: z.array(
+    z.object({
+      id: z.string(),
+      email: z.email(),
+      role: z.enum(['MANAGER', 'STAFF']),
+      status: z.enum(['pending']),
+      createdAt: z.iso.datetime(),
+      expiresAt: z.iso.datetime(),
+    }),
+  ),
+  inviteMember: z.object({
+    id: z.string(),
+    email: z.email(),
+    role: z.enum(['MANAGER', 'STAFF']),
+    status: z.enum(['pending']),
+    createdAt: z.iso.datetime(),
+    expiresAt: z.iso.datetime(),
+  }),
+  revokeInvitation: z.object({ id: z.string(), status: z.enum(['revoked']) }),
 };
 const paths: Record<string, Record<string, object>> = {};
 const action = z.enum(['confirm', 'pack', 'deliver', 'cancel']);
@@ -78,7 +100,13 @@ function route(
       in: 'path',
       name,
       required: true,
-      schema: schema(name === 'action' ? action : z.uuid()),
+      schema: schema(
+        name === 'action'
+          ? action
+          : name === 'invitationId'
+            ? z.string().min(1).max(128)
+            : z.uuid(),
+      ),
     }),
   );
   if (
@@ -86,7 +114,7 @@ function route(
     path !== 'orders/contact' &&
     !path.endsWith('/preview') &&
     (method === 'patch' || method === 'post') &&
-    !/^(profile|members)/.test(path)
+    !/^(profile|members|invitations)/.test(path)
   )
     parameters.push({
       in: 'header',
@@ -253,6 +281,9 @@ route('get', 'profile', 'getProfile');
 route('patch', 'profile', 'updateProfile', profileSchema);
 route('get', 'members', 'listMembers');
 route('patch', 'members/{memberId}', 'updateMember', memberUpdate);
+route('get', 'invitations', 'listInvitations');
+route('post', 'invitations', 'inviteMember', memberInvitation);
+route('delete', 'invitations/{invitationId}', 'revokeInvitation');
 for (const [path, id] of Object.entries({
   me: 'Identity',
   dashboard: 'Dashboard',

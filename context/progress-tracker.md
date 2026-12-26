@@ -78,6 +78,14 @@ The new operations document request schemas, authentication and command headers.
 
 New shops created when a verified Clerk organization owner syncs receive a server-recorded seven-day trial. The API guard denies business-scoped requests at expiry, while session sync continues to return the expiry so the frontend can show the renewal screen. Added the nullable dates with an additive migration, regenerated Prisma Client and the backend OpenAPI artifact. No tests or local database migration were run. Renewal and payment processing remain manual; production Clerk signup configuration is not available in this workspace.
 
+## 2026-12-27 — Access guard and employee invitations
+
+The session guard now rejects malformed or ambiguous business route parameters before tenant lookup. Trial date helpers live in the common layer so the auth guard does not create an auth-to-memberships dependency cycle.
+
+Owner-only employee invitation endpoints create, list and revoke Clerk organization invitations. Pending invites are duplicate-checked by normalized email; invite/revoke actions write business audit events. Acceptance stays with Clerk and the existing authenticated sync creates the local membership. Published the request/response operations in OpenAPI and synchronized the frontend generated schema.
+
+Verified backend lint, typecheck, 108 Vitest tests and Nest build. Frontend lint, format check, typecheck, 102 Vitest tests and production build passed. Real Clerk invite email, acceptance and revocation were not exercised. The workspace currently has no Ordexa production or staging Clerk instance.
+
 ## 2026-12-26 — Telegram OrderIntakePort wiring
 
 Replaced the stub intake with an Orders-owned `OrderIntakeAdapter` behind `ORDER_INTAKE_PORT`. `TelegramConfigService.receiveWebhook` claims the `telegram_webhook_receipts` row first, anchors idempotency to `telegram:<receipt-uuid>`, and runs confirmation, history/event and Inventory deduction in one transaction. Catalog variant IDs and SKUs resolve inside that transaction; custom items and unconfirmed messages stay rejected. `TELEGRAM_DIAGNOSTIC_ECHO` stays off by default and the webhook secret header check is unchanged.

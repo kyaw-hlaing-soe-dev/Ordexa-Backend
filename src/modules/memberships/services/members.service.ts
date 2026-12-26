@@ -14,6 +14,20 @@ export interface MemberUpdateInput {
   status?: 'ACTIVE' | 'SUSPENDED';
 }
 
+export interface MemberInvitationInput {
+  email: string;
+  role: 'MANAGER' | 'STAFF';
+}
+
+export interface MemberInvitationView {
+  id: string;
+  email: string;
+  role: 'MANAGER' | 'STAFF';
+  status: 'pending';
+  createdAt: string;
+  expiresAt: string;
+}
+
 @Injectable()
 export class MembersService {
   constructor(
@@ -21,7 +35,11 @@ export class MembersService {
     @Inject(ClerkIdentity)
     private readonly identity: Pick<
       ClerkIdentity,
-      'membership' | 'updateMembershipRole'
+      | 'membership'
+      | 'updateMembershipRole'
+      | 'createOrganizationInvitation'
+      | 'listOrganizationInvitations'
+      | 'revokeOrganizationInvitation'
     >,
   ) {}
 
@@ -47,6 +65,116 @@ export class MembersService {
         joinedAt: member.createdAt.toISOString(),
       }));
     });
+  }
+
+  async listInvitations(
+    req: SessionRequest,
+    businessId: string,
+  ): Promise<{ data: MemberInvitationView[] }> {
+    const organizationId = await this.ownerOrganization(req, businessId);
+    const invitations =
+      await this.identity.listOrganizationInvitations(organizationId);
+    return {
+      data: invitations.map((invitation) => ({
+        id: invitation.id,
+        email: invitation.emailAddress,
+        role: invitation.role === 'org:manager' ? 'MANAGER' : 'STAFF',
+        status: 'pending',
+        createdAt: new Date(invitation.createdAt).toISOString(),
+        expiresAt: new Date(invitation.expiresAt).toISOString(),
+      })),
+    };
+  }
+
+  async inviteMember(
+    req: SessionRequest,
+    businessId: string,
+    input: MemberInvitationInput,
+  ): Promise<{ data: MemberInvitationView }> {
+    const organizationId = await this.ownerOrganization(req, businessId);
+    const email = input.email.trim().toLowerCase();
+    const pending =
+      await this.identity.listOrganizationInvitations(organizationId);
+    if (
+      pending.some(
+        (invitation) => invitation.emailAddress.toLowerCase() === email,
+      )
+    )
+      throw new ConflictException(
+        'An invitation is already pending for this email',
+      );
+    const invitation = await this.identity.createOrganizationInvitation(
+      organizationId,
+      email,
+      input.role,
+      req.subject,
+    );
+    try {
+      await this.shops.run(req, businessId, 'manage', async (tx, actor) => {
+        if (actor.role !== 'OWNER') throw new ForbiddenException();
+        await tx.businessAuditLog.create({
+          data: {
+            businessId,
+            actorId: actor.id,
+            action: 'membership.invitation.created',
+            resourceType: 'membership_invitation',
+            resourceId: invitation.id,
+            newValues: { role: input.role, status: 'pending' },
+            requestId: randomUUID(),
+          },
+        });
+      });
+    } catch (error) {
+      await this.identity
+        .revokeOrganizationInvitation(
+          organizationId,
+          invitation.id,
+          req.subject,
+        )
+        .catch(() => undefined);
+      throw error;
+    }
+    return {
+      data: {
+        id: invitation.id,
+        email: invitation.emailAddress,
+        role: input.role,
+        status: 'pending',
+        createdAt: new Date(invitation.createdAt).toISOString(),
+        expiresAt: new Date(invitation.expiresAt).toISOString(),
+      },
+    };
+  }
+
+  async revokeInvitation(
+    req: SessionRequest,
+    businessId: string,
+    invitationId: string,
+  ): Promise<{ data: { id: string; status: 'revoked' } }> {
+    const organizationId = await this.ownerOrganization(req, businessId);
+    const invitation = await this.identity.revokeOrganizationInvitation(
+      organizationId,
+      invitationId,
+      req.subject,
+    );
+    await this.shops.run(req, businessId, 'manage', async (tx, actor) => {
+      if (actor.role !== 'OWNER') throw new ForbiddenException();
+      await tx.businessAuditLog.create({
+        data: {
+          businessId,
+          actorId: actor.id,
+          action: 'membership.invitation.revoked',
+          resourceType: 'membership_invitation',
+          resourceId: invitation.id,
+          previousValues: { status: 'pending' },
+          newValues: { status: 'revoked' },
+          requestId: randomUUID(),
+        },
+      });
+    });
+    return {
+      data: { id: invitation.id, status: 'revoked' },
+    };
   }
 
   async updateMember(
@@ -183,5 +311,23 @@ export class MembersService {
       }
       throw error;
     }
+  }
+
+  private async ownerOrganization(req: SessionRequest, businessId: string) {
+    const result = await this.shops.run(
+      req,
+      businessId,
+      'manage',
+      async (tx, actor) => {
+        if (actor.role !== 'OWNER') throw new ForbiddenException();
+        const business = await tx.business.findUnique({
+          where: { id: businessId },
+          select: { clerkOrgId: true },
+        });
+        if (!business?.clerkOrgId) throw new ConflictException();
+        return business.clerkOrgId;
+      },
+    );
+    return result.data;
   }
 }

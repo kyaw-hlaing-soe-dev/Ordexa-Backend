@@ -173,4 +173,44 @@ describe('ClerkIdentity', () => {
       identity.updateMembershipRole('employee_test', 'org_test', 'STAFF'),
     ).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
+
+  it('creates role-scoped invitations and revokes them inside the selected organization', async () => {
+    vi.stubEnv('CLERK_SECRET_KEY', 'unit-test-value');
+    const createOrganizationInvitation = vi
+      .fn()
+      .mockResolvedValue({ id: 'orginv_test' });
+    const revokeOrganizationInvitation = vi
+      .fn()
+      .mockResolvedValue({ id: 'orginv_test' });
+    clerkMocks.createClerkClient.mockReturnValue({
+      organizations: {
+        createOrganizationInvitation,
+        revokeOrganizationInvitation,
+      },
+    });
+
+    await identity.createOrganizationInvitation(
+      'org_test',
+      'staff@example.test',
+      'STAFF',
+      'owner_test',
+    );
+    await identity.revokeOrganizationInvitation(
+      'org_test',
+      'orginv_test',
+      'owner_test',
+    );
+
+    expect(createOrganizationInvitation).toHaveBeenCalledWith({
+      organizationId: 'org_test',
+      emailAddress: 'staff@example.test',
+      role: 'org:member',
+      inviterUserId: 'owner_test',
+    });
+    expect(revokeOrganizationInvitation).toHaveBeenCalledWith({
+      organizationId: 'org_test',
+      invitationId: 'orginv_test',
+      requestingUserId: 'owner_test',
+    });
+  });
 });

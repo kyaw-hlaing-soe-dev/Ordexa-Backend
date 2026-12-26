@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Header,
   Inject,
@@ -11,7 +12,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { memberUpdate } from './member.dto.js';
+import { memberInvitation, memberUpdate } from './member.dto.js';
 import { parse } from '../../common/pipes/parse.js';
 import { SessionAuthGuard, type SessionRequest } from '../auth/index.js';
 import { MembersService } from './services/members.service.js';
@@ -64,5 +65,38 @@ export class WorkspaceController {
   ) {
     const change = parse(memberUpdate, body);
     return this.membersService.updateMember(req, businessId, memberId, change);
+  }
+
+  @Get('businesses/:businessId/invitations')
+  @Header('Cache-Control', 'private, no-store')
+  async invitations(
+    @Param('businessId', ParseUUIDPipe) businessId: string,
+    @Req() req: SessionRequest,
+  ) {
+    return this.membersService.listInvitations(req, businessId);
+  }
+
+  @Post('businesses/:businessId/invitations')
+  @Header('Cache-Control', 'private, no-store')
+  async invite(
+    @Param('businessId', ParseUUIDPipe) businessId: string,
+    @Req() req: SessionRequest,
+    @Body() body: unknown,
+  ) {
+    return this.membersService.inviteMember(
+      req,
+      businessId,
+      parse(memberInvitation, body),
+    );
+  }
+
+  @Delete('businesses/:businessId/invitations/:invitationId')
+  @Header('Cache-Control', 'private, no-store')
+  async revokeInvitation(
+    @Param('businessId', ParseUUIDPipe) businessId: string,
+    @Param('invitationId') invitationId: string,
+    @Req() req: SessionRequest,
+  ) {
+    return this.membersService.revokeInvitation(req, businessId, invitationId);
   }
 }

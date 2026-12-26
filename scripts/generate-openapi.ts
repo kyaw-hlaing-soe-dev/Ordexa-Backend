@@ -1,5 +1,6 @@
 import workspacePaths from './workspace-paths.js';
 import { writeFileSync } from 'node:fs';
+import { format } from 'prettier';
 
 const text = { type: 'string' };
 const count = { type: 'integer', minimum: 0 };
@@ -178,6 +179,31 @@ const contract = {
       bearer: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
     },
     schemas: {
+      HealthResponse: object({ status: { ...text, enum: ['ok'] } }),
+      ApiErrorDetail: object(
+        {
+          code: text,
+          message: text,
+          details: { type: 'object', additionalProperties: true },
+          requestId: text,
+        },
+        ['details', 'requestId'],
+      ),
+      ApiErrorEnvelope: object({ error: reference('ApiErrorDetail') }),
+      PaginationMeta: object({
+        page: { type: 'integer', minimum: 1 },
+        pageSize: { type: 'integer', minimum: 1, maximum: 100 },
+        total: { type: 'integer', minimum: 0 },
+      }),
+      LoginRequest: object({
+        email: { ...text, format: 'email' },
+        password: { ...text, minLength: 8 },
+      }),
+      RegisterRequest: object({
+        name: { ...text, minLength: 1 },
+        email: { ...text, format: 'email' },
+        password: { ...text, minLength: 8 },
+      }),
       BusinessRole: { ...text, enum: ['OWNER', 'MANAGER', 'STAFF'] },
       BusinessSummary: object(
         {
@@ -486,5 +512,11 @@ const contract = {
 };
 writeFileSync(
   new URL('../contracts/openapi.json', import.meta.url),
-  JSON.stringify(contract, null, 2) + '\n',
+  await format(JSON.stringify(contract), {
+    parser: 'json',
+    printWidth: 100,
+    semi: false,
+    singleQuote: true,
+    trailingComma: 'all',
+  }),
 );

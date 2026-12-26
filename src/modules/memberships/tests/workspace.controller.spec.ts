@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   BusinessMember,
@@ -25,7 +25,31 @@ describe('WorkspaceController employee access', () => {
   const findFirstMember = vi.fn().mockResolvedValue(employee);
   const auditCreate = vi.fn().mockResolvedValue({});
   const updateMembershipRole = vi.fn().mockResolvedValue(undefined);
+  const createOrganizationInvitation = vi.fn().mockResolvedValue({
+    id: 'orginv_test',
+    emailAddress: 'staff@example.test',
+    status: 'pending',
+    createdAt: new Date('2026-01-01T00:00:00.000Z'),
+    expiresAt: new Date('2026-01-31T00:00:00.000Z'),
+  });
+  const listOrganizationInvitations = vi.fn().mockResolvedValue([
+    {
+      id: 'orginv_test',
+      emailAddress: 'staff@example.test',
+      role: 'org:member',
+      status: 'pending',
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      expiresAt: new Date('2026-01-31T00:00:00.000Z'),
+    },
+  ]);
+  const revokeOrganizationInvitation = vi.fn().mockResolvedValue({
+    id: 'orginv_test',
+    status: 'revoked',
+  });
   const transaction = {
+    business: {
+      findUnique: vi.fn().mockResolvedValue({ clerkOrgId: 'clerk-org' }),
+    },
     businessMember: {
       findMany: vi.fn().mockResolvedValue([employee]),
       findFirst: findFirstMember,
@@ -53,6 +77,9 @@ describe('WorkspaceController employee access', () => {
     const membersService = new MembersService(shop, {
       updateMembershipRole,
       membership: vi.fn().mockResolvedValue({ role: 'MANAGER' }),
+      createOrganizationInvitation,
+      listOrganizationInvitations,
+      revokeOrganizationInvitation,
     } as never);
     return new WorkspaceController({} as never, membersService);
   }
@@ -109,5 +136,67 @@ describe('WorkspaceController employee access', () => {
         role: 'STAFF',
       }),
     ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('lists pending Clerk invitations for the owner and sends new role invitations', async () => {
+    const result = await controller().invitations('business-id', {} as never);
+    expect(result.data).toEqual([
+      expect.objectContaining({
+        id: 'orginv_test',
+        email: 'staff@example.test',
+        role: 'STAFF',
+        status: 'pending',
+      }),
+    ]);
+    listOrganizationInvitations.mockResolvedValueOnce([]);
+
+    const invited = await controller().invite(
+      'business-id',
+      { subject: 'clerk-owner', organization: 'clerk-org' } as never,
+      { email: ' STAFF@EXAMPLE.TEST ', role: 'STAFF' },
+    );
+    expect(invited.data).toEqual(
+      expect.objectContaining({ id: 'orginv_test' }),
+    );
+    expect(createOrganizationInvitation).toHaveBeenCalledWith(
+      'clerk-org',
+      'staff@example.test',
+      'STAFF',
+      'clerk-owner',
+    );
+    expect(auditCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          action: 'membership.invitation.created',
+          resourceId: 'orginv_test',
+        }),
+      }),
+    );
+  });
+
+  it('revokes a pending invitation and denies invitation access to managers', async () => {
+    const result = await controller().revokeInvitation(
+      'business-id',
+      'orginv_test',
+      { subject: 'clerk-owner', organization: 'clerk-org' } as never,
+    );
+    expect(result.data).toEqual({ id: 'orginv_test', status: 'revoked' });
+    await expect(
+      controller({ ...owner, role: 'MANAGER' }).invitations(
+        'business-id',
+        {} as never,
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('rejects duplicate pending invitations before calling Clerk', async () => {
+    await expect(
+      controller().invite(
+        'business-id',
+        { subject: 'clerk-owner', organization: 'clerk-org' } as never,
+        { email: 'STAFF@EXAMPLE.TEST', role: 'STAFF' },
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(createOrganizationInvitation).not.toHaveBeenCalled();
   });
 });

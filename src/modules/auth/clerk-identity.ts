@@ -116,4 +116,51 @@ export class ClerkIdentity {
         throw new ServiceUnavailableException();
       });
   }
+
+  async createOrganizationInvitation(
+    organizationId: string,
+    emailAddress: string,
+    role: 'MANAGER' | 'STAFF',
+    inviterUserId: string,
+  ) {
+    return clerk()
+      .organizations.createOrganizationInvitation({
+        organizationId,
+        emailAddress,
+        role: role === 'MANAGER' ? 'org:manager' : 'org:member',
+        inviterUserId,
+      })
+      .catch(() => {
+        throw new ServiceUnavailableException();
+      });
+  }
+
+  async listOrganizationInvitations(organizationId: string) {
+    const response = await clerk()
+      .organizations.getOrganizationInvitationList({
+        organizationId,
+        status: ['pending'],
+        limit: 100,
+      })
+      .catch(() => {
+        throw new ServiceUnavailableException();
+      });
+    return response.data;
+  }
+
+  async revokeOrganizationInvitation(
+    organizationId: string,
+    invitationId: string,
+    requestingUserId: string,
+  ) {
+    return clerk()
+      .organizations.revokeOrganizationInvitation({
+        organizationId,
+        invitationId,
+        requestingUserId,
+      })
+      .catch(() => {
+        throw new ServiceUnavailableException();
+      });
+  }
 }
