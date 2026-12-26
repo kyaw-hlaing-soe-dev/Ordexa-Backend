@@ -10,6 +10,7 @@ candidate=${1:?Supply a release manifest}
 [[ -n $(find "$BACKUP_PROOF" -type f -mmin -60 -print -quit) ]]
 [[ -x ./authenticated-smoke && -s runtime.env && -s migration.env ]]
 if grep -Eq '^DIRECT_URL=' runtime.env; then exit 2; fi
+node ./staging-preflight.mjs
 load_pair(){
   local file=$1 field image
   for field in API_IMAGE WEB_IMAGE MIGRATION_IMAGE; do
@@ -18,11 +19,13 @@ load_pair(){
     export "$field=$image"
   done
 }
-compose(){ docker compose -f compose.staging.yaml "$@"; }
+compose(){ docker compose -p ordexa-staging -f compose.staging.yaml "$@"; }
 start_pair(){
   compose up -d --wait --wait-timeout 120 backend web &&
   curl -fsS --max-time 10 "$PUBLIC_ORIGIN/businesses/$PILOT_BUSINESS_ID/products" >/dev/null &&
-  ./authenticated-smoke "$PUBLIC_ORIGIN" "$PILOT_BUSINESS_ID"
+  ./authenticated-smoke "$PUBLIC_ORIGIN" "$PILOT_BUSINESS_ID" &&
+  curl -fsS --max-time 15 -H "@$SMOKE_HEADER_FILE" "$PUBLIC_ORIGIN/api/v1/businesses/$PILOT_BUSINESS_ID/orders" |
+    node -e 'let s="";process.stdin.on("data",b=>s+=b).on("end",()=>{if(!Array.isArray(JSON.parse(s).data))process.exit(1)})'
 }
 load_pair "$candidate"
 compose --profile migration pull
