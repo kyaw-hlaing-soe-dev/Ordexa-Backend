@@ -5,7 +5,7 @@
 3. P0 Super Admin, access, accounts, shops, settings and audit.
 4. P0 profiles and employee management.
 5. P0 products and inventory.
-6. P0 customers, orders and preorders.
+6. P0 [customers](CUSTOMER_PILOT.md), orders and preorders.
 7. P0 AI metering and limits, including Admin controls.
 8. P1 Marketing Analyst.
 9. P1 Marketing Planner.

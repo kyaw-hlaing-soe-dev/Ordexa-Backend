@@ -33,6 +33,7 @@ const input: CreateConfirmedOrderIntakeInput = {
   ],
 };
 
+const createCustomer = vi.fn();
 function makeTx(overrides: Record<string, unknown> = {}) {
   return {
     $queryRaw: vi.fn().mockResolvedValue([]),
@@ -55,7 +56,7 @@ function makeTx(overrides: Record<string, unknown> = {}) {
       ]),
     },
     customer: {
-      upsert: vi.fn().mockResolvedValue({ id: 'customer-1' }),
+      create: createCustomer,
     },
     ...overrides,
   } as unknown as Prisma.TransactionClient;
@@ -63,6 +64,7 @@ function makeTx(overrides: Record<string, unknown> = {}) {
 
 describe('OrderIntakeAdapter', () => {
   beforeEach(() => {
+    createCustomer.mockReset().mockResolvedValue({ id: 'customer-1' });
     moveAcrossWarehouses.mockReset().mockResolvedValue(undefined);
   });
 
@@ -77,8 +79,18 @@ describe('OrderIntakeAdapter', () => {
       status: 'CONFIRMED',
       duplicate: false,
     });
-    const created = (tx.order.create as ReturnType<typeof vi.fn>).mock.calls[0][0]
-      .data;
+    const created = (tx.order.create as ReturnType<typeof vi.fn>).mock
+      .calls[0][0].data;
+    expect(createCustomer).toHaveBeenCalledWith({
+      data: {
+        businessId,
+        name: input.customer.name,
+        phone: input.customer.phone,
+        address: input.customer.deliveryAddress,
+      },
+      select: { id: true },
+    });
+    expect(created.customerId).toBe('customer-1');
     expect(created.commandKey).toBe(input.idempotencyKey);
     expect(created.status).toBe('CONFIRMED');
     expect(created.total).toBe(3000n);
@@ -153,6 +165,7 @@ describe('OrderIntakeAdapter', () => {
       status: 'CONFIRMED',
       duplicate: true,
     });
+    expect(createCustomer).not.toHaveBeenCalled();
     expect(create).not.toHaveBeenCalled();
     expect(moveAcrossWarehouses).not.toHaveBeenCalled();
   });
@@ -168,12 +181,18 @@ describe('OrderIntakeAdapter', () => {
         {
           ...input,
           items: [
-            { variantId: null, isCustom: true, description: 'Gift', quantity: 1 },
+            {
+              variantId: null,
+              isCustom: true,
+              description: 'Gift',
+              quantity: 1,
+            },
           ],
         },
         tx,
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
+    expect(createCustomer).not.toHaveBeenCalled();
     expect(create).not.toHaveBeenCalled();
     expect(moveAcrossWarehouses).not.toHaveBeenCalled();
   });

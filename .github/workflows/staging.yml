@@ -26,4 +26,5 @@ jobs:
             echo "$image@$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/build.json")" >> "$GITHUB_STEP_SUMMARY"
           }
           publish api
+          publish expansion --target customer-expansion
           publish migration --target migration

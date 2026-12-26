@@ -12,6 +12,12 @@ RUN node_modules/.bin/prisma generate
 USER node
 CMD ["node_modules/.bin/prisma", "migrate", "deploy"]
 
+# Ship the expansion independently so old and new writers can coexist.
+FROM migration AS customer-expansion
+USER root
+RUN mv prisma/migrations/20261229000000_shared_phones /app/held-shared-phones
+USER node
+
 FROM build AS pruned
 RUN npm prune --omit=dev --ignore-scripts
 
