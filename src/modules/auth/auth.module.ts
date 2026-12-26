@@ -5,6 +5,6 @@ import { ClerkIdentity } from './clerk-identity.js';
 @Module({
   imports: [PrismaModule],
   providers: [ClerkIdentity, SessionAuthGuard],
-  exports: [ClerkIdentity, SessionAuthGuard],
+  exports: [ClerkIdentity, SessionAuthGuard, PrismaModule],
 })
 export class AuthModule {}
