@@ -1,3 +1,5 @@
+import { StockWork } from '../services/stock-work.js';
+import { workSchema } from '../dto/session.dto.js';
 import {
   Body,
   Controller,
@@ -25,9 +27,25 @@ import { InventoryService } from '../services/inventory.service.js';
 @UseGuards(SessionAuthGuard)
 export class InventoryController {
   constructor(
+    @Inject(StockWork) private readonly work: StockWork,
     @Inject(InventoryService) private readonly inventory: InventoryService,
   ) {}
 
+  @Post('inventory/work')
+  @HttpCode(200)
+  session(
+    @Param('businessId') id: string,
+    @Req() req: SessionRequest,
+    @Headers('idempotency-key') key: string,
+    @Body() body: unknown,
+  ) {
+    return this.work.run(
+      req,
+      id,
+      parseIdempotencyKey(key),
+      parse(workSchema, body),
+    );
+  }
   @Post('inventory/receipt')
   @HttpCode(200)
   receipt(

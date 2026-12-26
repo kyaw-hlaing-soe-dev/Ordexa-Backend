@@ -16,16 +16,20 @@ export class ShopService {
     id: string,
     permission: 'owner' | 'manage' | 'checkout',
     fn: (tx: Prisma.TransactionClient, m: BusinessMember) => Promise<T>,
+    timeout?: number,
   ) {
     if (!z.uuid().safeParse(id).success) throw new BadRequestException();
-    return this.db.$transaction(async (tx) => {
-      const member = await requireShopMember(tx, actor, id);
-      if (
-        (permission === 'owner' && member.role !== 'OWNER') ||
-        (permission === 'manage' && member.role === 'STAFF')
-      )
-        throw new ForbiddenException();
-      return { data: await fn(tx, member) };
-    });
+    return this.db.$transaction(
+      async (tx) => {
+        const member = await requireShopMember(tx, actor, id);
+        if (
+          (permission === 'owner' && member.role !== 'OWNER') ||
+          (permission === 'manage' && member.role === 'STAFF')
+        )
+          throw new ForbiddenException();
+        return { data: await fn(tx, member) };
+      },
+      timeout ? { timeout } : undefined,
+    );
   }
 }
