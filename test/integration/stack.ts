@@ -295,8 +295,26 @@ try {
   await flow(id, 3, 'fail', { reason: 'closed' }).expect(200);
   await flow(id, 4, 'dispatch', courier).expect(200);
   await action(id, 'deliver').expect(200);
+  const day = new Date(Date.now() + 23400000).toISOString().slice(0, 10);
+  const query = '?from=' + day + '&to=' + day;
+  const reports = '/sales-overview';
+  const sales = async () =>
+    (await read(reports + query, 'manager').expect(200)).body.data;
+  await read(reports + query, 'staff').expect(403);
+  await read(reports + '/export' + query, 'other').expect(403);
+  await read(reports + '?from=2026-02-30&to=2026-02-28').expect(400);
+  const firstReport = await sales();
+  assert.equal(firstReport.sales, '50000');
+  assert.equal(firstReport.customerDue, '50000');
+  assert.equal(firstReport.products[0].units, 2);
+  assert.equal(firstReport.products[0].sales, '50000');
   await flow(id, 6, 'settle').expect(409);
   await flow(id, 6, 'collect').expect(200);
+  const collected = await sales();
+  assert.deepEqual(
+    [collected.customerDue, collected.courierDue, collected.cod],
+    ['0', '50000', '0'],
+  );
   await flow(id, 7, 'settle').expect(200);
   assert.equal(await stock(), 8);
   assert.equal(
@@ -540,12 +558,18 @@ try {
     flow(duplicate.id, 0, 'submit', contested, 'staff'),
     flow(duplicate.id, 0, 'submit', contested, 'staff'),
   ]);
-  assert.deepEqual(concurrent.map((r) => r.status).sort(), [200, 409]);
+  assert.deepEqual(
+    concurrent.map((r) => r.status).sort((a, b) => a - b),
+    [200, 409],
+  );
   const approvals = await Promise.all([
     flow(duplicate.id, 1, 'verify', verification),
     flow(duplicate.id, 1, 'verify', verification, 'manager'),
   ]);
-  assert.deepEqual(approvals.map((r) => r.status).sort(), [200, 409]);
+  assert.deepEqual(
+    approvals.map((r) => r.status).sort((a, b) => a - b),
+    [200, 409],
+  );
   await action(paid.id, 'confirm').expect(409);
   await flow(paid.id, 4, 'wait').expect(200);
   assert.equal(await quantity(), 15);
@@ -579,6 +603,33 @@ try {
     reason: 'one missing',
   }).expect(200);
   assert.equal(await quantity(), 13);
+  const settled = await sales();
+  assert.deepEqual(
+    [settled.cod, settled.courierDue, settled.refunds],
+    ['50000', '0', String(quoted.amount)],
+  );
+  assert.equal(settled.digital, String(amount * 2));
+  const exportRows = (await read(reports + '/export' + query).expect(200)).body
+    .data;
+  assert.equal(exportRows.rows.length, settled.count);
+  assert.equal(exportRows.sales, settled.sales);
+  assert.equal(
+    (await read(reports + query + '&search=nonexistent').expect(200)).body.data
+      .count,
+    0,
+  );
+  await flow(id, 8, 'request', { units: { [variantId]: 1 } }).expect(200);
+  assert.equal((await sales()).sales, settled.sales);
+  await flow(id, 9, 'refund', { amount: 25000, reference: 'CODREF' }).expect(
+    200,
+  );
+  const adjusted = await sales();
+  assert.equal(BigInt(adjusted.sales), BigInt(settled.sales) - 25000n);
+  assert.equal(BigInt(adjusted.refunds), BigInt(settled.refunds) + 25000n);
+  assert.equal(
+    adjusted.sales,
+    (await read('/dashboard')).body.data.summary.sales,
+  );
   // Webhook delivery is receipt-only until Telegram processing is implemented.
   const hook = () =>
     api.post(root + '/sales-assistant/webhook').send({ update_id: Date.now() });
@@ -717,7 +768,72 @@ try {
       },
     );
     console.log(stdout);
+    browserMode = false;
   }
+  // Yangon midnight separates sales, while a later refund changes only the original sale.
+  const { customerId, creatorId, paymentMethod } =
+    await db.order.findFirstOrThrow({ where: { businessId: shop, id } });
+  assert.ok(creatorId);
+  const historyOrder = {
+    businessId: shop,
+    customerId,
+    creatorId,
+    paymentMethod,
+    status: 'DELIVERED' as const,
+    total: 50000n,
+  };
+  const before = new Date('2024-01-31T17:29:59Z');
+  const after = new Date('2024-01-31T17:30:00Z');
+  const original = await db.order.create({
+    data: {
+      ...historyOrder,
+      number: 'history-first',
+      createdAt: before,
+      deliveredAt: before,
+      workflow: { refunded: 10000 },
+    },
+  });
+  await db.orderEvent.create({
+    data: {
+      businessId: shop,
+      orderId: original.id,
+      memberId: creatorId,
+      version: 1,
+      kind: 'refund',
+      createdAt: after,
+      data: { quote: { amount: 10000 } },
+    },
+  });
+  await db.order.createMany({
+    data: Array.from({ length: 10000 }, (_, i) => ({
+      ...historyOrder,
+      number: 'history-' + i,
+      createdAt: after,
+      deliveredAt: after,
+    })),
+  });
+  const jan = (
+    await read(
+      reports + '?from=2024-01-31&to=2024-01-31&search=history-',
+    ).expect(200)
+  ).body.data;
+  assert.equal(jan.sales, '40000');
+  assert.equal(jan.refunds, '0');
+  const feb = '?from=2024-02-01&to=2024-02-01&search=history-';
+  const startReport = performance.now();
+  const pageTwo = (await read(reports + feb + '&page=2').expect(200)).body.data;
+  console.log(
+    '10k sales report ms',
+    Math.round(performance.now() - startReport),
+  );
+  assert.equal(pageTwo.sales, '500000000');
+  assert.deepEqual(pageTwo.daily, [{ date: '2024-02-01', sales: '500000000' }]);
+  assert.equal(pageTwo.refunds, '10000');
+  assert.equal(pageTwo.count, 10001);
+  assert.equal(pageTwo.rows.length, 25);
+  const full = (await read(reports + '/export' + feb).expect(200)).body.data;
+  assert.equal(full.rows.length, 10001);
+  assert.deepEqual(pageTwo.rows, full.rows.slice(25, 50));
   console.log('Stack checks passed');
 } finally {
   await app.close();

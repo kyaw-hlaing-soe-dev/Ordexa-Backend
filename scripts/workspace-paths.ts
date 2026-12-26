@@ -1,3 +1,7 @@
+import {
+  salesQuery,
+  reportSchema,
+} from '../src/modules/orders/services/sales-report.js';
 import { workflow } from '../src/modules/orders/dto/workflow.js';
 import { workSchema } from '../src/modules/inventory/dto/session.dto.js';
 import { z } from 'zod';
@@ -54,15 +58,23 @@ function route(
           : idempotencyKeySchema,
       ),
     });
-  const query =
-    path === 'customers'
+  const query = path.startsWith('sales-overview')
+    ? salesQuery
+    : path === 'customers'
       ? customers.customerListQuerySchema
       : path.startsWith('inventory')
         ? inventory.inventoryFilterSchema
         : null;
   if (method === 'get' && query)
     for (const [name, field] of Object.entries(query.shape))
-      parameters.push({ in: 'query', name, schema: schema(field) });
+      parameters.push({
+        in: 'query',
+        name,
+        ...(path.startsWith('sales-overview')
+          ? { required: ['from', 'to'].includes(name) }
+          : {}),
+        schema: schema(field),
+      });
   const success = path.endsWith('.csv')
     ? {
         description: 'Customer export',
@@ -72,7 +84,9 @@ function route(
         description: 'Successful response',
         content: {
           'application/json': {
-            schema: { type: 'object', additionalProperties: true },
+            schema: path.startsWith('sales-overview')
+              ? schema(z.object({ data: reportSchema }))
+              : { type: 'object', additionalProperties: true },
           },
         },
       };
@@ -163,6 +177,8 @@ route(
   customers.updateCustomerSchema,
 );
 route('delete', 'customers/{customerId}', 'deleteCustomer');
+route('get', 'sales-overview', 'salesOverview');
+route('get', 'sales-overview/export', 'salesOverviewExport');
 route('get', 'orders', 'listOrders');
 route('post', 'orders', 'createOrder', manual);
 route(
