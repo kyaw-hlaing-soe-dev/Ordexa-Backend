@@ -69,19 +69,27 @@ export class TelegramLocal implements OnModuleInit, OnModuleDestroy {
   }
   async dispatch(body: unknown) {
     const result = await this.drafts.receive(body);
+    if ('callbackId' in result && result.callbackId) {
+      try {
+        await this.call('answerCallbackQuery', {
+          callback_query_id: result.callbackId,
+        });
+      } catch {
+        this.log.warn('Telegram callback acknowledgement unavailable.');
+      }
+    }
     if ('reply' in result && result.reply) {
       try {
         await this.call('sendMessage', {
           chat_id: result.chat,
           text: result.reply,
-          reply_markup: {
-            keyboard: [[{ text: 'Done' }, { text: 'Cancel' }]],
-            resize_keyboard: true,
+          reply_markup: ('markup' in result && result.markup) || {
+            remove_keyboard: true,
           },
         });
       } catch {
         this.log.warn(
-          'Telegram reply unavailable. Check Orders for saved drafts.',
+          'Telegram reply unavailable. Send a message to display the active intake step again.',
         );
       }
     }
@@ -96,7 +104,7 @@ export class TelegramLocal implements OnModuleInit, OnModuleDestroy {
           .parse(
             await this.call('getUpdates', {
               offset,
-              allowed_updates: ['message'],
+              allowed_updates: ['message', 'callback_query'],
               timeout: 20,
               limit: 20,
             }),

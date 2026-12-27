@@ -521,7 +521,7 @@ const contract = {
       post: {
         operationId: 'receiveTelegramWebhook',
         description:
-          'Requires the X-Telegram-Bot-Api-Secret-Token header. Groups private seller messages into drafts for review in Orders.',
+          'Requires the X-Telegram-Bot-Api-Secret-Token header. Runs paired private-chat order intake with inline confirmation; creates confirmed orders through the Orders intake port.',
         parameters: [
           {
             in: 'header',
@@ -545,7 +545,7 @@ const contract = {
               data: object({
                 received: { type: 'boolean', enum: [true] },
                 duplicate: { type: 'boolean' },
-                processed: { type: 'boolean', enum: [false] },
+                processed: { type: 'boolean' },
               }),
             }),
           ),

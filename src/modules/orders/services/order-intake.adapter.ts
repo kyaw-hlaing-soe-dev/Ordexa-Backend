@@ -1,6 +1,7 @@
 import { orderCustomer } from '../../customers/index.js';
 import {
   BadRequestException,
+  ConflictException,
   Inject,
   Injectable,
   ServiceUnavailableException,
@@ -137,6 +138,18 @@ export class OrderIntakeAdapter implements OrderIntakePort {
       requested.set(match.id, (requested.get(match.id) ?? 0) + quantity);
     }
 
+    for (const item of input.items) {
+      const variant = item.variantId
+        ? variantsById.get(item.variantId)
+        : variants.find(
+            (v) => v.sku.toLowerCase() === item.sku?.trim().toLowerCase(),
+          );
+      if (
+        item.unitPriceMmk !== undefined &&
+        variant?.price.toString() !== item.unitPriceMmk
+      )
+        throw new ConflictException('PRICE_CHANGED');
+    }
     const variantIds = [...requested.keys()].sort();
     const items = variantIds.map((id) => {
       const v = variantsById.get(id)!;
@@ -155,8 +168,7 @@ export class OrderIntakeAdapter implements OrderIntakePort {
       subtotal <= 0n ||
       subtotal > BigInt(Number.MAX_SAFE_INTEGER) ||
       !input.customer.name.trim() ||
-      !input.customer.phone.trim() ||
-      !input.customer.deliveryAddress.trim()
+      !input.customer.phone.trim()
     )
       throw new BadRequestException();
 

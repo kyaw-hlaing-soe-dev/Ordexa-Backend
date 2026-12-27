@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Prisma } from '../../../generated/prisma/client.js';
 
@@ -69,6 +69,32 @@ describe('OrderIntakeAdapter', () => {
   beforeEach(() => {
     createCustomer.mockReset().mockResolvedValue({ id: 'customer-1' });
     moveAcrossWarehouses.mockReset().mockResolvedValue(undefined);
+  });
+
+  it('rejects changed quoted prices before creating customers or moving stock', async () => {
+    const tx = makeTx();
+    await expect(
+      new OrderIntakeAdapter({} as never).createConfirmedOrder(
+        {
+          ...input,
+          items: input.items.map((item) => ({ ...item, unitPriceMmk: '1000' })),
+        },
+        tx,
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(createCustomer).not.toHaveBeenCalled();
+    expect(moveAcrossWarehouses).not.toHaveBeenCalled();
+  });
+
+  it('allows an explicitly skipped optional address', async () => {
+    const tx = makeTx();
+    await new OrderIntakeAdapter({} as never).createConfirmedOrder(
+      { ...input, customer: { ...input.customer, deliveryAddress: '' } },
+      tx,
+    );
+    const created = (tx.order.create as ReturnType<typeof vi.fn>).mock
+      .calls[0][0].data;
+    expect(created).toMatchObject({ deliveryAddress: '', status: 'CONFIRMED' });
   });
 
   it('creates a CONFIRMED order with history/event and deducts stock in one tx', async () => {
