@@ -1,6 +1,9 @@
 services:
   api:
-    build: .
+    build:
+      context: .
+      target: runtime
+    init: true
     ports:
       - "127.0.0.1:${PORT:-3000}:3000"
     environment:
@@ -9,6 +12,10 @@ services:
       CLERK_SECRET_KEY: ${CLERK_SECRET_KEY:-}
       CLERK_AUTHORIZED_PARTIES: ${CLERK_AUTHORIZED_PARTIES:-http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080}
       DATABASE_URL: postgresql://shop:${POSTGRES_PASSWORD:-shop_dev}@db:5432/shop
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
+      TELEGRAM_BUSINESS_ID: ${TELEGRAM_BUSINESS_ID:-}
+      TELEGRAM_DIAGNOSTIC_ECHO: ${TELEGRAM_DIAGNOSTIC_ECHO:-false}
     networks:
       default:
       business-network:
@@ -28,7 +35,7 @@ services:
       POSTGRES_USER: shop
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-shop_dev}
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - shop-data:/var/lib/postgresql/data
     healthcheck:

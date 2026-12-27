@@ -2,6 +2,31 @@
 
 The current compose.yaml is for local development. It runs api on port 3000 and PostgreSQL 17 on loopback with the shop-data volume. Set private development credentials through local configuration. The image builds on Node 24, prunes dev dependencies and runs as node. The entrypoint currently executes the command directly. The v* workflow uploads an image archive. Production rollout is pending.
 
+## Building and running Docker locally
+
+Start Docker Desktop with Linux containers, then run from the repository root:
+
+```sh
+docker build --target runtime -t ordexa-backend:local .
+docker compose config --quiet
+docker compose up -d --build api
+docker compose ps
+```
+
+Compose starts its local PostgreSQL dependency and overrides the image's liveness probe with database readiness at `/health/ready`. It does not apply migrations. Existing database inspection and migration approval gates still apply. Keep the `shop-data` volume when stopping the stack (`docker compose down`, without `--volumes`). Supply local Clerk configuration through the ignored `.env` or exported variables for authenticated requests.
+
+The runtime image uses Node 24, production dependencies, the compiled application, system CA certificates and OpenSSL. It runs as the unprivileged `node` user. Environment files and local agent configuration are excluded from the build context. Inject deployment secrets at runtime; building requires no database or provider credentials.
+
+For an external database, inject the runtime configuration through an ignored environment file:
+
+```sh
+docker run --rm --init --env-file .env.docker -p 127.0.0.1:3000:3000 ordexa-backend:local
+```
+
+Container `localhost` refers to the container itself. Use `host.docker.internal` for a database on the Docker Desktop host, or the actual remote database hostname. Required runtime variables are documented in [development](DEVELOPMENT.md). Never include `DIRECT_URL` in the API environment.
+
+Build migration tools separately with `docker build --target migration -t ordexa-backend-migration:local .`. The existing `customer-expansion` target retains its held-back shared-phone migration. Run either migration image only through the reviewed migration procedure; neither is the default runtime image.
+
 ## Render API services
 
 `render.yaml` defines separate staging and production Docker web services. Set the Blueprint's repository to this backend repository. Keep auto-deploy disabled so a reviewed release can be promoted deliberately. Render probes `/health/ready`; the application listens on Render's injected `PORT` and refuses startup when the database, Clerk key, or exact authorized origins are missing.
