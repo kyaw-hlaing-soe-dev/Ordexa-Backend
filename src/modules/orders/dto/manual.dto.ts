@@ -1,6 +1,7 @@
 import { z } from 'zod';
 const money = z.int().min(0).max(1e12);
 export const manual = z.object({
+  telegramDraftId: z.uuid().optional(),
   customerId: z.uuid().nullable(),
   customerVersion: z.int().nonnegative().optional(),
   addressIndex: z.int().nonnegative().optional(),
@@ -23,6 +24,7 @@ export const manual = z.object({
     .array(
       z.object({
         productId: z.uuid(),
+        reviewedPrice: z.string().regex(/^\d+$/).max(20).optional(),
         quantity: z.int().positive().max(100000),
       }),
     )

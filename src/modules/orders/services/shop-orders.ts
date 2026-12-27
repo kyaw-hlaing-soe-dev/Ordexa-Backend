@@ -76,7 +76,7 @@ function present(o: Prisma.OrderGetPayload<{ include: typeof include }>) {
     createdAt: o.createdAt,
     deliveryAddress: o.deliveryAddress,
     notes: o.notes,
-    source: 'Manual',
+    source: o.commandKey?.startsWith('tg-draft:') ? 'Telegram Bot' : 'Manual',
     paymentMethod: o.paymentMethod,
     paymentStatus:
       o.collectionStatus === 'COLLECTED'
@@ -130,7 +130,9 @@ export async function create(
   key: string,
 ) {
   const { businessId } = m;
-  const commandKey = m.id + ':' + key;
+  const commandKey = input.telegramDraftId
+    ? 'tg-draft:' + m.id + ':' + input.telegramDraftId
+    : m.id + ':' + key;
   const commandHash = createHash('sha256')
     .update(JSON.stringify(input))
     .digest('hex');
@@ -142,6 +144,12 @@ export async function create(
   if (existing) {
     if (existing.commandHash !== commandHash) throw new ConflictException();
     return present(existing);
+  }
+  if (input.telegramDraftId) {
+    const consumed = await tx.telegramDraft.deleteMany({
+      where: { businessId, memberId: m.id, id: input.telegramDraftId },
+    });
+    if (!consumed.count) throw new ConflictException('Draft unavailable');
   }
   const businessProfile = await tx.businessProfile.findUnique({
     where: { businessId },
@@ -178,6 +186,17 @@ export async function create(
     include: { product: true },
   });
   if (variants.length !== quantities.size) throw new NotFoundException();
+  if (input.telegramDraftId) {
+    const prices = new Map(variants.map((v) => [v.id, String(v.price)]));
+    if (
+      input.items.some(
+        (item) => item.reviewedPrice !== prices.get(item.productId),
+      )
+    )
+      throw new ConflictException(
+        'Catalogue price changed. Review the draft again.',
+      );
+  }
   const items = variants.map((v) => ({
     variantId: v.id,
     quantity: quantities.get(v.id)!,

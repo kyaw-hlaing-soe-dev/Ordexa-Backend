@@ -36,6 +36,20 @@ const buyer = z.object({
   addresses: customers.addressBook,
 });
 const responseModels: Record<string, z.ZodType> = {
+  telegramInbox: z.object({
+    enabled: z.boolean(),
+    paired: z.boolean(),
+    drafts: z.array(
+      z.object({
+        id: z.uuid(),
+        messages: z.array(z.string()),
+        createdAt: z.iso.datetime(),
+      }),
+    ),
+  }),
+  pairTelegram: z.object({ code: z.string(), expires: z.iso.datetime() }),
+  disconnectTelegram: z.object({ disconnected: z.boolean() }),
+  discardTelegramDraft: z.object({ count: z.int() }),
   lookupOrderContact: customers.contactResult,
   createCustomer: buyer,
   updateCustomer: buyer,
@@ -111,6 +125,7 @@ function route(
   );
   if (
     !admin &&
+    path !== 'telegram/pair' &&
     path !== 'orders/contact' &&
     !path.endsWith('/preview') &&
     (method === 'patch' || method === 'post') &&
@@ -263,6 +278,10 @@ route(
 route('delete', 'customers/{customerId}', 'deleteCustomer');
 route('get', 'sales-overview', 'salesOverview');
 route('get', 'sales-overview/export', 'salesOverviewExport');
+route('get', 'telegram', 'telegramInbox');
+route('post', 'telegram/pair', 'pairTelegram');
+route('delete', 'telegram/pair', 'disconnectTelegram');
+route('delete', 'telegram/drafts/{id}', 'discardTelegramDraft');
 route('get', 'orders', 'listOrders');
 route('post', 'orders', 'createOrder', manual);
 route(

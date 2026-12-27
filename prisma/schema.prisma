@@ -104,6 +104,8 @@ model Business {
 }
 
 model BusinessMember {
+  telegramSeller TelegramSeller?
+  telegramDrafts TelegramDraft[]
   createdOrders Order[]
   orderEvents OrderEvent[]
   stockSessions StockSession[]
@@ -686,4 +688,29 @@ model StockSession {
   @@id([businessId,id])
   @@index([expiresAt])
   @@map("stock_sessions")
+}
+
+model TelegramSeller {
+  businessId String @map("business_id") @db.Uuid
+  memberId String @map("member_id") @db.Uuid
+  member BusinessMember @relation(fields: [businessId, memberId], references: [businessId, id], onDelete: Cascade)
+  chat String?
+  code String? @unique
+  expires DateTime? @db.Timestamptz(3)
+  messages String[] @default([])
+
+  @@id([businessId, memberId])
+  @@unique([businessId, chat])
+  @@map("telegram_sellers")
+}
+
+model TelegramDraft {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  businessId String @map("business_id") @db.Uuid
+  memberId String @map("member_id") @db.Uuid
+  member BusinessMember @relation(fields: [businessId, memberId], references: [businessId, id], onDelete: Cascade)
+  messages String[]
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  @@index([businessId, memberId, createdAt])
+  @@map("telegram_drafts")
 }

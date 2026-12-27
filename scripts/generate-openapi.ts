@@ -474,7 +474,7 @@ const contract = {
       post: {
         operationId: 'receiveTelegramWebhook',
         description:
-          'Requires the X-Telegram-Bot-Api-Secret-Token header. Stores only update IDs and event types; it does not process customer messages or verify a live Telegram connection.',
+          'Requires the X-Telegram-Bot-Api-Secret-Token header. Groups private seller messages into drafts for review in Orders.',
         parameters: [
           {
             in: 'header',
@@ -493,7 +493,7 @@ const contract = {
         },
         responses: {
           '202': json(
-            'Update receipt stored but not processed',
+            'Update accepted without automatic order confirmation',
             object({
               data: object({
                 received: { type: 'boolean', enum: [true] },

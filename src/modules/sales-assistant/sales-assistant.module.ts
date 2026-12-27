@@ -1,4 +1,7 @@
-﻿import { Module } from '@nestjs/common';
+import { TelegramDraftController } from './controllers/telegram-drafts.controller.js';
+import { TelegramDrafts } from './services/telegram-drafts.js';
+import { TelegramLocal } from './services/telegram-local.js';
+import { Module } from '@nestjs/common';
 import { PrismaModule } from '../../infrastructure/database/prisma.module.js';
 import { AuthModule } from '../auth/index.js';
 import { InventoryModule } from '../inventory/index.js';
@@ -12,8 +15,14 @@ import { TelegramReplyService } from './services/telegram-reply.service.js';
 
 @Module({
   imports: [PrismaModule, AuthModule, InventoryModule, OrdersModule],
-  controllers: [TelegramWebhookController, TelegramConfigurationController],
+  controllers: [
+    TelegramDraftController,
+    TelegramWebhookController,
+    TelegramConfigurationController,
+  ],
   providers: [
+    TelegramLocal,
+    TelegramDrafts,
     TelegramConfigService,
     TelegramDiagnosticService,
     TelegramOrderIntakeService,
