@@ -160,3 +160,11 @@ Remaining issues: actual Clerk frontend sign-in and business workflows were not 
 Verified the effective backend CLERK_SECRET_KEY against Clerk's official GET /v1/jwks endpoint without printing the credential or retrieving customer records. Clerk returned HTTP 401 with clerk_key_invalid. The earlier startup check verified only the sk_test_ prefix, not provider acceptance. No authentication code or credentials were changed.
 
 Remaining blocker: replace the ignored .env secret with a valid development secret from the same Clerk application/instance as the frontend publishable key, then restart the backend and retry frontend sign-in/auth sync. A valid replacement is not available to this session. No tests were rerun; TODO counts are unchanged from the preceding local setup record.
+
+## 2026-12-27 — CI RLS fixture count
+
+Updated the foundation integration check from 34 to 36 public RLS-enabled tables. Migration `20261230000000_telegram_drafts` adds `telegram_sellers` and `telegram_drafts`, both with RLS enabled; no schema or migration changes were needed.
+
+Checks: `npm.cmd run build` and `git diff --check` passed; the case-insensitive TODO/FIXME/`.skip(` scan under `src`, `scripts` and `test` (excluding generated code) found zero markers. The database integration test was not run locally because no isolated `.env.test.local` target is configured and the Docker Desktop Linux engine is unavailable; the existing native PostgreSQL was not used. PR CI rerun is pending.
+
+Remaining issue: verify the updated database integration job on GitHub Actions.
