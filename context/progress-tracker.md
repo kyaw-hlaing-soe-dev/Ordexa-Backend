@@ -138,3 +138,25 @@ These are local image and release-script checks. Deployment is still blocked: Gi
 ## 2026-12-27 â€” Render service blueprint
 
 Added `render.yaml` with independent staging and production Docker services, readiness probes, disabled automatic deployment, and secret-store prompts for each environment's Clerk, database, authorized-origin and pilot-shop values. Documented the backup and controlled migration gates. The blueprint was not applied to Render; service URLs, provider environment values, hosted database recovery, production Clerk, alerting, rollback and pilot acceptance remain unverified.
+
+## 2026-12-27 — Docker build setup
+
+Retained Node 24 and the runtime, migration and customer-expansion images. Split dependency installation from application compilation for caching, named the runtime target, and included CA certificates/OpenSSL in the runtime base. Added image liveness probing and Compose init support while preserving the existing Telegram environment edits. Expanded build-context exclusions and documented build/run commands and separate migration handling in DEPLOYMENT.md.
+
+Checks: `npm.cmd run build` passed (Prisma generation and Nest compilation); `docker compose config --quiet` passed; `git diff --check` passed. A case-insensitive scan under src, scripts and test, excluding generated code, found zero TODO/FIXME or `.skip(` markers. No tests were added or run for this container-only change.
+
+Remaining issues: Docker CLI is installed, but the Docker Desktop Linux engine pipe is unavailable, including outside the sandbox. Image builds, container startup, health probes and shutdown remain unverified in this session. Start Docker Desktop in Linux-container mode and run the documented build commands. No migrations or deployment were performed.
+
+## 2026-12-27 — Local teammate backend/database startup
+
+Clarified that the goal is running this checkout locally, rather than sharing a remote database. Installed the missing WSL component and started Docker Desktop's Linux engine. Added POSTGRES_PORT configuration to Compose; the ignored local .env uses port 5433 because a separate native PostgreSQL already occupies 5432. Preserved that service. Created the new odexabackend_shop-data Docker volume, verified zero public tables, then applied all 12 existing migrations successfully. No teammate data was imported. Created the missing ignored .env.local placeholder needed by the existing start script.
+
+Checks: Compose configuration validation and git diff --check passed; database container is healthy on 127.0.0.1:5433; migration history contains 12 successful entries. npm.cmd run start:dev built successfully and remains running on port 3000. GET /health/live and /health/ready returned 200 (database check ok); anonymous GET /api/v1/auth/me returned 401. No unit tests were rerun for this local setup; the previous scan found zero TODO/FIXME or .skip( markers under src, scripts and test excluding generated code.
+
+Remaining issues: actual Clerk frontend sign-in and business workflows were not exercised. The database contains schema only, not the teammate's records. Docker Desktop must remain running; use docker compose up -d db and npm.cmd run start:dev for later sessions. Runtime-image verification from the earlier container change remains separate and unverified.
+
+## 2026-12-27 — Local Clerk credential check
+
+Verified the effective backend CLERK_SECRET_KEY against Clerk's official GET /v1/jwks endpoint without printing the credential or retrieving customer records. Clerk returned HTTP 401 with clerk_key_invalid. The earlier startup check verified only the sk_test_ prefix, not provider acceptance. No authentication code or credentials were changed.
+
+Remaining blocker: replace the ignored .env secret with a valid development secret from the same Clerk application/instance as the frontend publishable key, then restart the backend and retry frontend sign-in/auth sync. A valid replacement is not available to this session. No tests were rerun; TODO counts are unchanged from the preceding local setup record.

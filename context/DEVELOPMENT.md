@@ -33,6 +33,12 @@ The generator currently writes a fixed greeting document. Review [compatibility]
 
 ## Environment selection
 
+### Docker database on a computer with PostgreSQL installed
+
+If port 5432 is occupied, set `POSTGRES_PORT=5433` in the ignored `.env` and use `DATABASE_URL=postgresql://shop:shop_dev@localhost:5433/shop` with the local example password (or match your configured `POSTGRES_PASSWORD`). Start only the database with `docker compose up -d db`, check it with `docker compose ps db`, then start the backend with `npm run start:dev`. On Windows PowerShell with script execution disabled, use `npm.cmd` instead of `npm`.
+
+This database is local to your computer; it does not copy your teammate's records. Apply the repository's migrations to a verified empty local database before using business endpoints. Existing data requires inspection first. Clerk authentication uses the server-side development key and exact frontend origins from the ignored environment configuration.
+
 | APP_ENV    | Configuration                                                      | Purpose                                           |
 | ---------- | ------------------------------------------------------------------ | ------------------------------------------------- |
 | local      | Export variables or use ignored .env.local and .env for Prisma CLI | Disposable loopback ordexa_dev                    |
