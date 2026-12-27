@@ -58,6 +58,7 @@ const moduleRef = await Test.createTestingModule({
 })
   .overrideProvider(ClerkIdentity)
   .useValue({
+    listOrganizationInvitations: async () => [],
     verify: async (token: string) => {
       if (browserMode) {
         if (token === ownerToken) token = 'owner';
@@ -802,6 +803,13 @@ try {
     .set('Authorization', 'Bearer owner')
     .send({ enabled: true })
     .expect(200);
+  const checkBot = () =>
+    api.post(base + '/sales-assistant/configuration/check');
+  await checkBot().set('Authorization', 'Bearer staff').send({}).expect(403);
+  await checkBot()
+    .set('Authorization', 'Bearer owner')
+    .send({ token: '123456:' + 'x'.repeat(32) })
+    .expect(409);
   const update_id = Date.now();
   for (const duplicate of [false, true]) {
     const receipt = await api
