@@ -3,13 +3,11 @@ import { TelegramLocal } from '../../src/modules/sales-assistant/services/telegr
 
 it('polls private messages locally, replies with the grouping controls and advances the offset after handling', async () => {
   const update = { update_id: 111, message: { text: 'one item' } };
-  const receive = vi
-    .fn()
-    .mockResolvedValue({
-      data: { received: true },
-      reply: '1 message',
-      chat: '123',
-    });
+  const receive = vi.fn().mockResolvedValue({
+    data: { received: true },
+    reply: '1 message',
+    chat: '123',
+  });
   const bot = new TelegramLocal({ receive } as never);
   const requests: { method: string; body: Record<string, unknown> }[] = [];
   vi.stubEnv('TELEGRAM_POLLING', 'true');
@@ -20,9 +18,10 @@ it('polls private messages locally, replies with the grouping controls and advan
     'fetch',
     vi.fn(async (url: string, init: RequestInit) => {
       const method = url.split('/').at(-1)!;
+      if (typeof init.body !== 'string') throw new Error('Expected JSON');
       requests.push({
         method,
-        body: JSON.parse(String(init.body)) as Record<string, unknown>,
+        body: JSON.parse(init.body) as Record<string, unknown>,
       });
       if (requests.length === 3) bot.onModuleDestroy();
       return Response.json({
@@ -48,6 +47,37 @@ it('polls private messages locally, replies with the grouping controls and advan
     });
   } finally {
     bot.onModuleDestroy();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+});
+
+it('checks the bot identity and rejects conflicting webhooks for polling', async () => {
+  vi.stubEnv('TELEGRAM_POLLING', 'true');
+  vi.stubEnv('APP_ENV', 'test');
+  vi.stubEnv('TELEGRAM_BOT_TOKEN', 'fixture');
+  try {
+    const bot = new TelegramLocal({} as never);
+    for (const url of ['', 'https://example.org/webhook']) {
+      vi.stubGlobal(
+        'fetch',
+        vi
+          .fn()
+          .mockResolvedValueOnce(
+            Response.json({
+              ok: true,
+              result: { is_bot: true, username: 'test_ordexa_bot' },
+            }),
+          )
+          .mockResolvedValueOnce(Response.json({ ok: true, result: { url } })),
+      );
+      expect(await bot.verify('shop')).toEqual(
+        url
+          ? { state: 'webhook_conflict' }
+          : { state: 'verified', username: 'test_ordexa_bot' },
+      );
+    }
+  } finally {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   }

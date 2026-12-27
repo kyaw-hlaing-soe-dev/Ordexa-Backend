@@ -8,6 +8,8 @@ import {
   Param,
   ParseUUIDPipe,
   Patch,
+  Post,
+  HttpCode,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -32,6 +34,31 @@ export class TelegramConfigurationController {
     @Param('businessId', ParseUUIDPipe) businessId: string,
   ) {
     return { data: await this.config.configuration(req, businessId) };
+  }
+
+  @Post('check')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  async check(
+    @Req() req: SessionRequest,
+    @Param('businessId', ParseUUIDPipe) businessId: string,
+    @Body() body: unknown,
+  ) {
+    const parsed = z
+      .object({
+        token: z
+          .string()
+          .trim()
+          .regex(/^\d{5,16}:[a-zA-Z0-9_-]{25,80}$/)
+          .optional(),
+      })
+      .strict()
+      .safeParse(body);
+    if (!parsed.success)
+      throw new BadRequestException('Invalid bot credentials.');
+    return {
+      data: await this.config.check(req, businessId, parsed.data.token),
+    };
   }
 
   @Patch()

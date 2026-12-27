@@ -8,7 +8,12 @@ import { timingSafeEqual } from 'node:crypto';
 
 import { PrismaService } from '../../infrastructure/database/prisma.service.js';
 import { requireShopMember, type ShopIdentity } from '../memberships/index.js';
-import { configured } from './services/telegram-drafts.js';
+import { TelegramLocal } from './services/telegram-local.js';
+import {
+  configured,
+  acceptsLocalToken,
+  polling,
+} from './services/telegram-drafts.js';
 export function telegramWebhookSecretMatches(
   expected: string | undefined,
   supplied: string | undefined,
@@ -24,7 +29,17 @@ export function telegramWebhookSecretMatches(
 
 @Injectable()
 export class TelegramConfigService {
-  constructor(@Inject(PrismaService) private readonly db: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly db: PrismaService,
+    @Inject(TelegramLocal) private readonly telegram: TelegramLocal,
+  ) {}
+
+  async check(identity: ShopIdentity, businessId: string, token?: string) {
+    const config = await this.configuration(identity, businessId);
+    if (token ? !config.acceptsToken : !config.credentialsConfigured)
+      throw new ConflictException();
+    return this.telegram.verify(businessId, token);
+  }
 
   async configuration(identity: ShopIdentity, businessId: string) {
     const config = await this.db.$transaction(async (tx) => {
@@ -41,6 +56,8 @@ export class TelegramConfigService {
       businessId,
       enabled,
       botUsername: config?.botUsername ?? null,
+      acceptsToken: acceptsLocalToken(businessId),
+      polling: polling(),
       credentialsConfigured,
       status: !credentialsConfigured
         ? 'unavailable'
@@ -74,6 +91,8 @@ export class TelegramConfigService {
         businessId,
         enabled: config.enabled,
         botUsername: config.botUsername,
+        acceptsToken: acceptsLocalToken(businessId),
+        polling: polling(),
         credentialsConfigured,
         status: !credentialsConfigured
           ? 'unavailable'

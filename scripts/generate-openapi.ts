@@ -143,6 +143,8 @@ const telegramConfiguration = object({
   enabled: { type: 'boolean' },
   botUsername: { ...text, nullable: true },
   credentialsConfigured: { type: 'boolean' },
+  acceptsToken: { type: 'boolean' },
+  polling: { type: 'boolean' },
   status: {
     ...text,
     enum: ['unavailable', 'configured_unverified', 'disabled'],
@@ -421,6 +423,51 @@ const contract = {
           '403': json('Only owners and managers can delete plans', error),
           '404': json('Plan not found', error),
           '409': json('Only draft plans can be deleted', error),
+        },
+      },
+    },
+    '/api/v1/businesses/{businessId}/sales-assistant/configuration/check': {
+      post: {
+        operationId: 'checkTelegramBot',
+        security: [{ bearer: [] }],
+        parameters: [
+          { in: 'path', name: 'businessId', required: true, schema: uuid },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: { token: { type: 'string', writeOnly: true } },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': json(
+            'Bot identity and delivery configuration check',
+            object({
+              data: object(
+                {
+                  state: {
+                    type: 'string',
+                    enum: [
+                      'verified',
+                      'failed',
+                      'webhook_conflict',
+                      'no_webhook',
+                    ],
+                  },
+                  username: text,
+                },
+                ['username'],
+              ),
+            }),
+          ),
+          '400': json('Invalid input', error),
+          '403': json('Owner access required', error),
+          '409': json('Check server settings', error),
         },
       },
     },

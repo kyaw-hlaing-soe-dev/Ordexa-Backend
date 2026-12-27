@@ -38,9 +38,26 @@ export function polling() {
     process.env.APP_ENV !== 'production'
   );
 }
+// A development token exists only for this API process and its configured shop.
+let sessionToken: string | undefined;
+export function botToken() {
+  return process.env.TELEGRAM_BOT_TOKEN || sessionToken;
+}
+export function acceptsLocalToken(shop: string) {
+  return (
+    polling() &&
+    process.env.APP_ENV === 'development' &&
+    process.env.TELEGRAM_BUSINESS_ID === shop &&
+    !botToken()
+  );
+}
+export function installLocalToken(shop: string, token: string) {
+  if (!acceptsLocalToken(shop)) throw new ConflictException();
+  sessionToken = token;
+}
 export function configured(shop: string) {
   return Boolean(
-    process.env.TELEGRAM_BOT_TOKEN &&
+    botToken() &&
     (polling() || process.env.TELEGRAM_WEBHOOK_SECRET) &&
     process.env.TELEGRAM_BUSINESS_ID === shop,
   );
