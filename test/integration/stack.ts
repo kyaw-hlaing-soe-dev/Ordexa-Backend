@@ -1,3 +1,4 @@
+import { TelegramDrafts } from '../../src/modules/sales-assistant/services/telegram-drafts.js';
 import jpeg from 'jpeg-js';
 import {
   MarketingAnalystModule,
@@ -183,7 +184,7 @@ try {
   }
   await read('/performance', 'staff').expect(403);
   await read('/performance', 'manager').expect(200);
-  await write('/products', {}, randomUUID(), 'other').expect(400);
+  await write('/products', {}, randomUUID(), 'other').expect(403);
 
   await read('/orders', 'staff').expect(403);
   await read('/products', 'staff').expect(200);
@@ -789,7 +790,7 @@ try {
       .expect(409);
     console.log('Customer corrections and checkout passed');
   }
-  // Webhook delivery is receipt-only until Telegram processing is implemented.
+  // Verify receipt deduplication before triggering any replies.
   const hook = () =>
     api.post(root + '/sales-assistant/webhook').send({ update_id: Date.now() });
   await hook().expect(401);
@@ -814,6 +815,96 @@ try {
       processed: false,
     });
   }
+  const telegram = app.get(TelegramDrafts);
+  const pairing = await write(
+    '/telegram/pair',
+    {},
+    randomUUID(),
+    'staff',
+  ).expect(201);
+  let seq = update_id;
+  const send = (text: string, id = 123, update = ++seq) =>
+    telegram.receive({
+      update_id: update,
+      message: { chat: { type: 'private', id }, from: { id }, text },
+    });
+  const pairCommand = '/pair ' + pairing.body.data.code;
+  await send(pairCommand);
+  await send(pairCommand, 456);
+  await send('Wrong sender', 456);
+  await send('cancel me');
+  await send('Cancel');
+  await send('Su Su');
+  await send('Su Su', 123, seq);
+  await send('Phone: 09123456789');
+  await send('Yangon');
+  await send('Done');
+  await send('Done');
+  const inbox = async () =>
+    (await read('/telegram', 'staff').expect(200)).body.data.drafts;
+  const drafts = await inbox();
+  assert.equal(drafts.length, 1);
+  assert.deepEqual(drafts[0].messages, [
+    'Su Su',
+    'Phone: 09123456789',
+    'Yangon',
+  ]);
+  assert.equal(
+    (await read('/telegram').expect(200)).body.data.drafts.length,
+    0,
+  );
+  const draftBody = {
+    telegramDraftId: drafts[0].id,
+    customerId: null,
+    customerName: 'Su Su',
+    phone: '09123456789',
+    deliveryAddress: 'Yangon',
+    paymentMethod: 'Cash on Delivery',
+    paymentStatus: 'COD',
+    discount: 0,
+    deliveryFee: 0,
+    items: [
+      {
+        productId: variantId,
+        reviewedPrice: String(
+          (
+            await db.productVariant.findUniqueOrThrow({
+              where: { businessId_id: { businessId: shop, id: variantId } },
+            })
+          ).price,
+        ),
+        quantity: 1,
+      },
+    ],
+  };
+  const initialDraftStock = await stock();
+  await write('/orders', draftBody, randomUUID(), 'manager').expect(409);
+  await write(
+    '/orders',
+    {
+      ...draftBody,
+      items: [
+        { productId: variantId, quantity: 1, reviewedPrice: '99999999999999' },
+      ],
+    },
+    randomUUID(),
+    'staff',
+  ).expect(409);
+  assert.equal((await inbox()).length, 1);
+  const submitDraft = () =>
+    write('/orders', draftBody, randomUUID(), 'staff').expect(201);
+  const [firstDraft, secondDraft] = await Promise.all([
+    submitDraft(),
+    submitDraft(),
+  ]);
+  assert.equal(firstDraft.body.data.id, secondDraft.body.data.id);
+  assert.equal(firstDraft.body.data.source, 'Telegram Bot');
+  assert.equal(firstDraft.body.data.orderStatus, 'Pending');
+  assert.equal(await stock(), initialDraftStock);
+  assert.equal((await inbox()).length, 0);
+  console.log(
+    'Telegram pairing, cancellation, draft isolation and concurrent submission passed',
+  );
   for (const action of ['suspend', 'activate']) {
     await api
       .post(admin + '/businesses/' + shop + '/' + action)
@@ -907,6 +998,11 @@ try {
     .send(settings)
     .expect(200);
   if (process.env.ORDEXA_BROWSER_TEST) {
+    await send('Name: Telegram buyer');
+    await send('Phone: 09112233445');
+    await send('Address: Yangon');
+    await send('sku=WEB123 qty=2');
+    await send('Done');
     browserMode = true;
     await app.listen(0, '127.0.0.1');
     const { stdout } = await promisify(execFile)(

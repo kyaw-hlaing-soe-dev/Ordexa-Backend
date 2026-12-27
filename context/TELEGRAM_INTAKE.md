@@ -1,4 +1,14 @@
-# Telegram Seller Ops intake — 24 December 2026
+# Telegram order drafts for local development
+
+1. Point the API at the local development database. Run `npx prisma migrate deploy` against that database to install the seller and draft tables. The integration checks use a separate disposable database.
+2. Use a dedicated Telegram test bot with no webhook and one polling process. In the backend's ignored `.env.local`, set `TELEGRAM_POLLING=true`, `TELEGRAM_BUSINESS_ID` to the shop UUID from the signed-in URL, and `TELEGRAM_BOT_TOKEN` to the newly issued token. Keep the token on the server. Local polling uses an outbound internet connection. Leave the hosted pilot restrictions off for this development workflow.
+3. Restart the API with `npm run start:dev`. In the signed-in web workspace the owner enables Telegram under Sales Assistant. Each seller opens Orders → Telegram → Get pairing code and sends the displayed command privately to the bot within five minutes.
+4. Forward one customer's text messages or captions. For example send `Name: Su Su`, `Phone: 09123456789`, `Address: Yangon`, and `sku=WEB123 qty=2`. Tap Done to save one draft or Cancel to clear the current group. Groups accept up to 20 messages and 12,000 characters. The inbox shows the oldest 50 drafts first.
+5. Open the draft in Orders. Verify the customer, delivery address, quantities and catalogue prices. Submit for approval. The API rechecks prices, removes the draft and creates a pending order in one transaction. The existing manager or owner confirmation step handles inventory and payment rules. Disconnect clears unfinished messages. Submitted or discarded drafts leave the inbox.
+
+Local checks cover the polling protocol using simulated responses, PostgreSQL receipt and draft transactions, seller isolation, cancellation, concurrent retry and web review. Live Telegram delivery needs a configured bot. The scan of src, test and scripts found zero uppercase TODO or FIXME markers.
+
+## Historical audit from 24 December 2026
 
 Branch: `feat/telegramwebhook`. Partial implementation; webhook remains receipt-only.
 
