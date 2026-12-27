@@ -165,6 +165,6 @@ Remaining blocker: replace the ignored .env secret with a valid development secr
 
 Updated the foundation integration check from 34 to 36 public RLS-enabled tables. Migration `20261230000000_telegram_drafts` adds `telegram_sellers` and `telegram_drafts`, both with RLS enabled; no schema or migration changes were needed.
 
-Checks: `npm.cmd run build` and `git diff --check` passed; the case-insensitive TODO/FIXME/`.skip(` scan under `src`, `scripts` and `test` (excluding generated code) found zero markers. The database integration test was not run locally because no isolated `.env.test.local` target is configured and the Docker Desktop Linux engine is unavailable; the existing native PostgreSQL was not used. PR CI rerun is pending.
+Checks: `npm.cmd run build` and `git diff --check` passed; the case-insensitive TODO/FIXME/`.skip(` scan under `src`, `scripts` and `test` (excluding generated code) found zero markers. The database integration test was not run locally because no isolated `.env.test.local` target is configured and the Docker Desktop Linux engine is unavailable; the existing native PostgreSQL was not used. [PR CI run 76](https://github.com/kyaw-hlaing-soe-dev/Ordexa-Backend/actions/runs/52074870469) passed, including the database integration job.
 
-Remaining issue: verify the updated database integration job on GitHub Actions.
+Remaining issue: local execution against a disposable PostgreSQL test database remains unavailable; no issue remains with the CI assertion.
