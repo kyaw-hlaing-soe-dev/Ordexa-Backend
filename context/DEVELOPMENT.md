@@ -1,6 +1,6 @@
 # Backend development
 
-Use Node 24 to match CI and the npm lockfile. Run from this repository.
+Use Node 24 (pinned in `.nvmrc`) to match CI and the npm lockfile. Run from this repository. The dev scripts build once before starting watch mode, then preserve `dist` during watch rebuilds. This keeps the Nest watcher from launching a child while its entry file has been removed.
 
 ```sh
 npm ci

@@ -5,14 +5,17 @@
   "author": "",
   "private": true,
   "license": "UNLICENSED",
+  "engines": {
+    "node": ">=24 <25"
+  },
   "type": "module",
   "scripts": {
     "build": "nest build",
     "deploy": "nest deploy",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "start": "nest start --env-file .env --env-file .env.local",
-    "start:dev": "nest start --watch --env-file .env --env-file .env.local",
-    "start:debug": "nest start --debug --watch --env-file .env --env-file .env.local",
+    "start:dev": "npm run build && nest start --watch --config nest-cli.dev.json --env-file .env --env-file .env.local",
+    "start:debug": "npm run build && nest start --debug --watch --config nest-cli.dev.json --env-file .env --env-file .env.local",
     "start:prod": "node dist/main.js",
     "lint": "oxlint --type-aware src/ test/",
     "test": "vitest run",
