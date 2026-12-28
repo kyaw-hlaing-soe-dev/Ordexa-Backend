@@ -81,11 +81,8 @@ model Business {
   orders               Order[]
   aiUsageLimit         AiUsageLimit?
   aiUsagePeriods       AiUsagePeriod[]
-  aiJobs               AiJob[]
-  savedPlans           SavedMarketingPlan[]
   telegram             TelegramConfiguration?
   telegramUpdates      TelegramWebhookReceipt[]
-  performanceSnapshots PerformanceSnapshot[]
   history              BusinessStatusHistory[]
   adminLogs            AdminAuditLog[]
   logs                 BusinessAuditLog[]
@@ -112,8 +109,6 @@ model BusinessMember {
   stockSessions StockSession[]
   movements           StockMovement[]
   orderHistory        OrderStatusHistory[]
-  aiJobs              AiJob[]
-  savedPlans          SavedMarketingPlan[]
   idempotencyCommands IdempotencyCommand[]
   logs                BusinessAuditLog[]
   id                  String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
@@ -515,19 +510,6 @@ model OrderStatusHistory {
   @@map("order_status_history")
 }
 
-enum AiFeature {
-  MARKETING_ANALYST
-  MARKETING_PLANNER
-}
-
-enum AiJobStatus {
-  QUEUED
-  RUNNING
-  COMPLETED
-  FAILED
-  BLOCKED
-}
-
 model AiUsageLimit {
   businessId          String   @id @map("business_id") @db.Uuid
   business            Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
@@ -547,76 +529,6 @@ model AiUsagePeriod {
 
   @@id([businessId, month])
   @@map("ai_usage_periods")
-}
-
-model AiJob {
-  id          String              @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  businessId  String              @map("business_id") @db.Uuid
-  business    Business            @relation(fields: [businessId], references: [id], onDelete: Restrict)
-  requestedBy String              @map("requested_by") @db.Uuid
-  requester   BusinessMember      @relation(fields: [businessId, requestedBy], references: [businessId, id], onDelete: Restrict)
-  feature     AiFeature
-  status      AiJobStatus         @default(QUEUED)
-  request     Json
-  result      Json?
-  errorCode   String?             @map("error_code")
-  createdAt   DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
-  startedAt   DateTime?           @map("started_at") @db.Timestamptz(3)
-  finishedAt  DateTime?           @map("finished_at") @db.Timestamptz(3)
-  evidence    MarketingEvidence[]
-
-  @@id([businessId, id])
-  @@index([businessId, status, createdAt])
-  @@map("ai_jobs")
-}
-
-enum MarketingEvidenceSource {
-  USER_SUBMITTED
-  PROVIDER_IMPORTED
-}
-
-model MarketingEvidence {
-  id         String                  @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  businessId String                  @map("business_id") @db.Uuid
-  jobId      String                  @map("job_id") @db.Uuid
-  job        AiJob                   @relation(fields: [businessId, jobId], references: [businessId, id], onDelete: Restrict)
-  source     MarketingEvidenceSource
-  sourceId   String?                 @map("source_id")
-  sourceUrl  String?                 @map("source_url")
-  title      String?
-  observedAt DateTime?               @map("observed_at") @db.Timestamptz(3)
-  confidence Float?
-  metrics    Json?
-  createdAt  DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
-
-  @@id([businessId, id])
-  @@index([businessId, jobId, observedAt])
-  @@map("marketing_evidence")
-}
-
-enum SavedMarketingPlanStatus {
-  DRAFT
-  APPROVED
-  ARCHIVED
-}
-
-model SavedMarketingPlan {
-  id         String                   @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  businessId String                   @map("business_id") @db.Uuid
-  business   Business                 @relation(fields: [businessId], references: [id], onDelete: Restrict)
-  createdBy  String                   @map("created_by") @db.Uuid
-  creator    BusinessMember           @relation(fields: [businessId, createdBy], references: [businessId, id], onDelete: Restrict)
-  title      String
-  status     SavedMarketingPlanStatus @default(DRAFT)
-  payload    Json
-  evidence   Json?
-  createdAt  DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt  DateTime                 @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
-
-  @@id([businessId, id])
-  @@index([businessId, status, updatedAt])
-  @@map("saved_marketing_plans")
 }
 
 model TelegramConfiguration {
@@ -643,40 +555,6 @@ model TelegramWebhookReceipt {
   @@index([updateId])
   @@index([businessId, receivedAt])
   @@map("telegram_webhook_receipts")
-}
-
-enum PerformancePeriod {
-  TODAY
-  WEEK
-  DAYS30
-  MONTH
-}
-
-enum PerformanceSource {
-  USER_IMPORTED
-  PROVIDER_IMPORTED
-}
-
-model PerformanceSnapshot {
-  id          String            @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  businessId  String            @map("business_id") @db.Uuid
-  business    Business          @relation(fields: [businessId], references: [id], onDelete: Restrict)
-  period      PerformancePeriod
-  rangeStart  DateTime          @map("range_start") @db.Date
-  rangeEnd    DateTime          @map("range_end") @db.Date
-  accountName String?           @map("account_name")
-  totals      Json
-  previous    Json?
-  daily       Json
-  videos      Json
-  evidence    Json?
-  source      PerformanceSource @default(USER_IMPORTED)
-  observedAt  DateTime          @default(now()) @map("observed_at") @db.Timestamptz(3)
-  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
-
-  @@id([businessId, id])
-  @@index([businessId, period, observedAt])
-  @@map("performance_snapshots")
 }
 
 model StockSession {
