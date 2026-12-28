@@ -17,16 +17,34 @@ function fixture() {
       findUnique: vi.fn().mockResolvedValue({ enabled: true }),
     },
     telegramWebhookReceipt: {
+      updateMany: vi.fn(),
+      findFirst: vi.fn().mockResolvedValue(null),
       createMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
+    telegramChat: {
+      findUnique: vi
+        .fn()
+        .mockResolvedValue({
+          businessId: '00000000-0000-4000-8000-000000000099',
+        }),
+      upsert: vi.fn(),
+    },
     telegramSeller: {
+      updateMany: vi.fn(),
       findFirst: vi.fn(async () => ({ memberId: 'member', messages })),
       update: vi.fn(async (input) => {
         messages = input.data.messages;
       }),
     },
     telegramDraft: { create: vi.fn() },
+    warehouse: { findFirst: vi.fn().mockResolvedValue({ id: 'warehouse' }) },
+    inventory: {
+      upsert: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+    },
+    stockMovement: { create: vi.fn() },
     productVariant: {
+      findFirst: vi.fn().mockResolvedValue({ id: 'variant' }),
       findMany: vi.fn().mockResolvedValue([
         {
           id: 'variant',
@@ -55,7 +73,7 @@ function fixture() {
   const send = (text: string, callback?: string) =>
     sessions.handle(
       tx as never,
-      'shop',
+      '00000000-0000-4000-8000-000000000099',
       'member',
       '123',
       messages,
@@ -64,7 +82,7 @@ function fixture() {
       callback,
     );
   const review = async () => {
-    for (const text of ['/start', 'Test Buyer', '0912345678', 'BOOK x 2'])
+    for (const text of ['/restart', 'Test Buyer', '0912345678', 'BOOK x 2'])
       await send(text);
     return send('/skip');
   };
@@ -90,7 +108,7 @@ describe('guided Telegram intake', () => {
   });
   it('validates name, phone and every item before a priced inline summary', async () => {
     const f = fixture();
-    await f.send('/start');
+    await f.send('', 'menu:order');
     await f.send('Hi');
     expect(JSON.parse(f.state()[0]).step).toBe('name');
     await f.send('Buyer');
@@ -170,7 +188,7 @@ describe('guided Telegram intake', () => {
 
 describe('shared webhook/polling dispatch', () => {
   it('keeps the session after an order failure and retries with the same key', async () => {
-    vi.stubEnv('TELEGRAM_BUSINESS_ID', 'shop');
+    vi.stubEnv('TELEGRAM_BUSINESS_ID', '00000000-0000-4000-8000-000000000099');
     vi.stubEnv('TELEGRAM_BOT_TOKEN', 'backend-token');
     vi.stubEnv('TELEGRAM_WEBHOOK_SECRET', 'backend-secret');
     try {
@@ -204,7 +222,7 @@ describe('shared webhook/polling dispatch', () => {
     }
   });
   it('does not let an unpaired or revoked chat enter the session flow', async () => {
-    vi.stubEnv('TELEGRAM_BUSINESS_ID', 'shop');
+    vi.stubEnv('TELEGRAM_BUSINESS_ID', '00000000-0000-4000-8000-000000000099');
     vi.stubEnv('TELEGRAM_BOT_TOKEN', 'backend-token');
     vi.stubEnv('TELEGRAM_WEBHOOK_SECRET', 'backend-secret');
     try {
@@ -221,7 +239,7 @@ describe('shared webhook/polling dispatch', () => {
       expect(f.tx.telegramSeller.findFirst).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({
-            businessId: 'shop',
+            businessId: '00000000-0000-4000-8000-000000000099',
             chat: '123',
             member: expect.objectContaining({ status: 'ACTIVE' }),
           }),
@@ -234,7 +252,7 @@ describe('shared webhook/polling dispatch', () => {
     }
   });
   it('deduplicates receipts and rejects callbacks from another private chat', async () => {
-    vi.stubEnv('TELEGRAM_BUSINESS_ID', 'shop');
+    vi.stubEnv('TELEGRAM_BUSINESS_ID', '00000000-0000-4000-8000-000000000099');
     vi.stubEnv('TELEGRAM_BOT_TOKEN', 'backend-token');
     vi.stubEnv('TELEGRAM_WEBHOOK_SECRET', 'backend-secret');
     try {
@@ -248,7 +266,7 @@ describe('shared webhook/polling dispatch', () => {
         },
       };
       await f.drafts.receive(payload);
-      expect(JSON.parse(f.state()[0]).step).toBe('name');
+      expect(f.state()).toEqual([]);
       f.tx.telegramWebhookReceipt.createMany.mockResolvedValue({ count: 0 });
       expect((await f.drafts.receive(payload)).data.duplicate).toBe(true);
       expect(f.tx.telegramSeller.update).toHaveBeenCalledTimes(1);
@@ -295,4 +313,175 @@ describe('shared webhook/polling dispatch', () => {
       vi.unstubAllEnvs();
     }
   });
+});
+
+describe('multi-tenant menu and item flows', () => {
+  it('opens a menu on start without collecting customer data', async () => {
+    const f = fixture();
+    const r = await f.send('/start');
+    expect(
+      r.markup!.inline_keyboard.flat().map((b) => b.callback_data),
+    ).toEqual(['menu:order', 'menu:items', 'menu:product', 'menu:orders']);
+    await f.send('Hi');
+    expect(f.state()).toEqual([]);
+    expect(f.createConfirmedOrder).not.toHaveBeenCalled();
+  });
+  it('searches one character, picks a quoted item and adds a custom line', async () => {
+    const f = fixture();
+    await f.send('', 'menu:order');
+    await f.send('Buyer');
+    await f.send('0912345678');
+    const results = await f.send('b');
+    expect(f.tx.productVariant.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          businessId: '00000000-0000-4000-8000-000000000099',
+          OR: expect.any(Array),
+        }),
+        take: 8,
+      }),
+    );
+    await f.send('', results.markup!.inline_keyboard[0][0].callback_data);
+    await f.send('0');
+    expect(JSON.parse(f.state()[0]).step).toBe('quantity');
+    const added = await f.send('2');
+    await f.send('', added.markup!.inline_keyboard[1][0].callback_data);
+    await f.send('Gift wrap');
+    await f.send('-1');
+    expect(JSON.parse(f.state()[0]).step).toBe('customPrice');
+    await f.send('500');
+    const custom = await f.send('1');
+    await f.send('', custom.markup!.inline_keyboard[0][0].callback_data);
+    const summary = await f.send('/skip');
+    expect(summary.text).toContain('Total: 3500 MMK');
+    await f.send('', summary.markup!.inline_keyboard[0][0].callback_data);
+    expect(f.createConfirmedOrder.mock.calls[0][0].items[1]).toMatchObject({
+      variantId: null,
+      isCustom: true,
+      description: 'Gift wrap',
+      unitPriceMmk: '500',
+      quantity: 1,
+    });
+  });
+  it('adds a catalog product only after valid name, price and stock', async () => {
+    const f = fixture();
+    Object.assign(f.tx, {
+      product: { create: vi.fn().mockResolvedValue({ id: 'product' }) },
+    });
+    Object.assign(f.tx.productVariant, {
+      create: vi.fn().mockResolvedValue({ id: 'variant' }),
+    });
+    await f.send('', 'menu:product');
+    await f.send('Notebook');
+    await f.send('1000');
+    await f.send('-2');
+    expect(JSON.parse(f.state()[0]).step).toBe('productStock');
+    expect((await f.send('0')).processed).toBe(true);
+    expect(f.state()).toEqual([]);
+    expect(f.createConfirmedOrder).not.toHaveBeenCalled();
+  });
+  it('rejects a stale item button after starting a different flow', async () => {
+    const f = fixture();
+    await f.send('', 'menu:order');
+    await f.send('Buyer');
+    await f.send('0912345678');
+    const r = await f.send('b');
+    await f.send('', 'menu:product');
+    expect(
+      (await f.send('', r.markup!.inline_keyboard[0][0].callback_data)).text,
+    ).toContain('expired');
+    expect(JSON.parse(f.state()[0]).step).toBe('productName');
+  });
+  it('routes deep links by shop and retains the selected shop without the legacy env', async () => {
+    vi.stubEnv('TELEGRAM_BUSINESS_ID', '');
+    vi.stubEnv('TELEGRAM_BOT_TOKEN', 'server');
+    vi.stubEnv('TELEGRAM_WEBHOOK_SECRET', 'secret');
+    try {
+      const f = fixture();
+      const shop = '00000000-0000-4000-8000-000000000098';
+      const r = await f.drafts.receive({
+        update_id: 200,
+        message: {
+          chat: { id: 123, type: 'private' },
+          from: { id: 123 },
+          text: '/start shop_' + shop,
+        },
+      });
+      expect(r.data.received).toBe(true);
+      expect(f.tx.telegramChat.upsert).toHaveBeenCalledWith({
+        where: { chat: '123' },
+        create: { chat: '123', businessId: shop },
+        update: { businessId: shop },
+      });
+      expect(f.tx.telegramSeller.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ businessId: shop, chat: '123' }),
+        }),
+      );
+      expect(f.state()).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+  it('replays a durable reply without running the order flow again', async () => {
+    vi.stubEnv('TELEGRAM_BOT_TOKEN', 'server');
+    vi.stubEnv('TELEGRAM_WEBHOOK_SECRET', 'secret');
+    try {
+      const f = fixture();
+      f.tx.telegramWebhookReceipt.findFirst.mockResolvedValue({
+        id: 'receipt',
+        reply: { chat: '123', text: 'Order confirmed', processed: true },
+      } as never);
+      const r = await f.drafts.receive({
+        update_id: 200,
+        message: {
+          chat: { id: 123, type: 'private' },
+          from: { id: 123 },
+          text: 'Hi',
+        },
+      });
+      expect(r.data).toEqual({
+        received: true,
+        duplicate: true,
+        processed: true,
+      });
+      expect(r.reply).toBe('Order confirmed');
+      expect(f.createConfirmedOrder).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
+it('records positive product opening stock through Inventory once', async () => {
+  const f = fixture();
+  Object.assign(f.tx, {
+    product: { create: vi.fn().mockResolvedValue({ id: 'product' }) },
+  });
+  Object.assign(f.tx.productVariant, {
+    create: vi.fn().mockResolvedValue({ id: 'variant' }),
+  });
+  await f.send('', 'menu:product');
+  await f.send('Pen');
+  await f.send('100');
+  await f.send('3');
+  await f.send('3');
+  expect(f.tx.stockMovement.create).toHaveBeenCalledTimes(1);
+  expect(f.tx.stockMovement.create).toHaveBeenCalledWith({
+    data: expect.objectContaining({
+      businessId: '00000000-0000-4000-8000-000000000099',
+      memberId: 'member',
+      variantId: 'variant',
+      delta: 3,
+      reason: 'Telegram opening stock',
+    }),
+  });
+});
+it('does not use an old shop menu in the selected shop', async () => {
+  const f = fixture();
+  expect(
+    (await f.send('', 'menu:product:00000000-0000-4000-8000-000000000098'))
+      .text,
+  ).toContain('another shop');
+  expect(f.state()).toEqual([]);
 });

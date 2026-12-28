@@ -83,8 +83,12 @@ it('checks the bot identity and rejects conflicting webhooks for polling', async
       );
       expect(await bot.verify('shop')).toEqual(
         url
-          ? { state: 'webhook_conflict' }
-          : { state: 'verified', username: 'test_ordexa_bot' },
+          ? { state: 'webhook_conflict', username: 'test_ordexa_bot' }
+          : {
+              state: 'polling_starting',
+              username: 'test_ordexa_bot',
+              pendingUpdates: 0,
+            },
       );
     }
   } finally {

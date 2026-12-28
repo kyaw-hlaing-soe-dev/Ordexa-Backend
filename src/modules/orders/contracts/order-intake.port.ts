@@ -26,6 +26,7 @@ export type CreateConfirmedOrderIntakeInput = {
   source: 'TELEGRAM';
   telegramUpdateId?: string;
   senderExternalId: string;
+  memberId?: string;
   customer: {
     name: string;
     phone: string;

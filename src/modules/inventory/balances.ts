@@ -121,3 +121,38 @@ export async function moveAcrossWarehouses(
     if (!remaining) break;
   }
 }
+
+/** Initialize a newly created variant, including a visible zero balance. */
+export async function initializeStock(
+  tx: Prisma.TransactionClient,
+  businessId: string,
+  memberId: string,
+  variantId: string,
+  quantity: number,
+) {
+  if (!Number.isSafeInteger(quantity) || quantity < 0 || quantity > 1000000)
+    throw new ConflictException();
+  const warehouse = await defaultWarehouse(tx, businessId);
+  await tx.inventory.upsert({
+    where: {
+      businessId_variantId_warehouseId: {
+        businessId,
+        variantId,
+        warehouseId: warehouse.id,
+      },
+    },
+    create: { businessId, variantId, warehouseId: warehouse.id },
+    update: {},
+  });
+  if (quantity)
+    await move(
+      tx,
+      businessId,
+      memberId,
+      variantId,
+      quantity,
+      'Telegram opening stock',
+      undefined,
+      warehouse.id,
+    );
+}

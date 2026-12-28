@@ -115,3 +115,7 @@ These routes are implemented locally but have not yet been published through the
 ## Guided Telegram intake (2026-12-27)
 
 The webhook now handles private paired-chat sessions and inline confirmation through Orders, replacing raw-message draft creation. Its response envelope and secret header are unchanged. Configuration retains `acceptsToken` but returns false: tokens must be configured on the backend. Polling accepts messages and callbacks. See [Telegram intake](TELEGRAM_INTAKE.md) for commands, session storage, optional address, quoted prices and delivery limitations.
+
+## Multi-tenant Telegram (2026-12-28)
+
+Configuration GET/PATCH now return platform botUsername, shop deepLink and transport health. GET/check permit active staff as well as owners; PATCH remains owner-only. Webhook routing uses durable chat/shop bindings and saved replies; single-shop environment routing is deprecated. Exact DTOs, statuses, pairing, custom order-line compatibility and deployment instructions are in [Telegram intake](TELEGRAM_INTAKE.md). The generated OpenAPI snapshot was updated. No tokens are returned or installed from clients.

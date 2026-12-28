@@ -54,7 +54,8 @@ const include = {
 function present(o: Prisma.OrderGetPayload<{ include: typeof include }>) {
   const items = o.items.map((i) => ({
     id: i.id,
-    productId: i.variantId,
+    productId: i.variantId ?? i.id,
+    isCustom: i.variantId === null,
     productName: i.description,
     quantity: i.quantity,
     unitPrice: String(i.unitPrice),
@@ -76,7 +77,11 @@ function present(o: Prisma.OrderGetPayload<{ include: typeof include }>) {
     createdAt: o.createdAt,
     deliveryAddress: o.deliveryAddress,
     notes: o.notes,
-    source: o.commandKey?.startsWith('tg-draft:') ? 'Telegram Bot' : 'Manual',
+    source:
+      o.commandKey?.startsWith('tg-draft:') ||
+      o.commandKey?.startsWith('telegram:')
+        ? 'Telegram Bot'
+        : 'Manual',
     paymentMethod: o.paymentMethod,
     paymentStatus:
       o.collectionStatus === 'COLLECTED'
@@ -296,8 +301,9 @@ export async function transition(
 
       if (next === 'CONFIRMED') {
         for (const item of order.items.sort((a, b) =>
-          a.variantId.localeCompare(b.variantId),
+          (a.variantId ?? a.id).localeCompare(b.variantId ?? b.id),
         )) {
+          if (!item.variantId) continue;
           const remaining =
             item.quantity - (state.excluded?.[item.variantId] ?? 0);
           if (!remaining) continue;

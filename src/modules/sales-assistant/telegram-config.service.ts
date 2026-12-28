@@ -35,27 +35,40 @@ export class TelegramConfigService {
   ) {}
 
   async check(identity: ShopIdentity, businessId: string, token?: string) {
-    const config = await this.configuration(identity, businessId);
-    if (token ? !config.acceptsToken : !config.credentialsConfigured)
-      throw new ConflictException();
+    await this.db.$transaction((tx) =>
+      requireShopMember(tx, identity, businessId),
+    );
+    if (token || !configured(businessId)) throw new ConflictException();
     return this.telegram.verify(businessId, token);
   }
 
   async configuration(identity: ShopIdentity, businessId: string) {
     const config = await this.db.$transaction(async (tx) => {
-      const member = await requireShopMember(tx, identity, businessId);
-      if (member.role !== 'OWNER') throw new ForbiddenException();
+      await requireShopMember(tx, identity, businessId);
       return tx.telegramConfiguration.findUnique({
         where: { businessId },
         select: { enabled: true, botUsername: true, updatedAt: true },
       });
     });
+    const health = configured(businessId)
+      ? await this.telegram.verify(businessId)
+      : { state: 'unavailable' as const };
+    const botUsername = 'username' in health ? health.username : null;
     const credentialsConfigured = configured(businessId);
     const enabled = config?.enabled ?? false;
     return {
       businessId,
       enabled,
-      botUsername: config?.botUsername ?? null,
+      botUsername,
+      deepLink: botUsername
+        ? `https://t.me/${botUsername}?start=shop_${businessId}`
+        : null,
+      health: {
+        mode: polling() ? 'polling' : 'webhook',
+        state: health.state,
+        pendingUpdates:
+          'pendingUpdates' in health ? health.pendingUpdates : null,
+      },
       acceptsToken: acceptsLocalToken(businessId),
       polling: polling(),
       credentialsConfigured,
@@ -70,7 +83,7 @@ export class TelegramConfigService {
   }
 
   async update(identity: ShopIdentity, businessId: string, enabled: boolean) {
-    return this.db.$transaction(async (tx) => {
+    await this.db.$transaction(async (tx) => {
       const member = await requireShopMember(tx, identity, businessId);
       if (member.role !== 'OWNER')
         throw new ForbiddenException(
@@ -80,28 +93,13 @@ export class TelegramConfigService {
         throw new ConflictException(
           'Telegram credentials are not configured for this shop.',
         );
-      const config = await tx.telegramConfiguration.upsert({
+      await tx.telegramConfiguration.upsert({
         where: { businessId },
         create: { businessId, enabled },
         update: { enabled },
         select: { enabled: true, botUsername: true, updatedAt: true },
       });
-      const credentialsConfigured = configured(businessId);
-      return {
-        businessId,
-        enabled: config.enabled,
-        botUsername: config.botUsername,
-        acceptsToken: acceptsLocalToken(businessId),
-        polling: polling(),
-        credentialsConfigured,
-        status: !credentialsConfigured
-          ? 'unavailable'
-          : config.enabled
-            ? 'configured_unverified'
-            : 'disabled',
-        providerVerified: false,
-        updatedAt: config.updatedAt.toISOString(),
-      } as const;
     });
+    return this.configuration(identity, businessId);
   }
 }

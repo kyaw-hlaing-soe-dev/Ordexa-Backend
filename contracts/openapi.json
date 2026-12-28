@@ -329,6 +329,8 @@
           "businessId",
           "enabled",
           "botUsername",
+          "deepLink",
+          "health",
           "credentialsConfigured",
           "acceptsToken",
           "polling",
@@ -340,6 +342,28 @@
           "businessId": { "type": "string", "format": "uuid" },
           "enabled": { "type": "boolean" },
           "botUsername": { "type": "string", "nullable": true },
+          "deepLink": { "type": "string", "nullable": true },
+          "health": {
+            "type": "object",
+            "required": ["mode", "state", "pendingUpdates"],
+            "properties": {
+              "mode": { "type": "string", "enum": ["webhook", "polling"] },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "unavailable",
+                  "verified",
+                  "failed",
+                  "webhook_conflict",
+                  "no_webhook",
+                  "delivery_error",
+                  "polling_starting",
+                  "polling_error"
+                ]
+              },
+              "pendingUpdates": { "type": "integer", "nullable": true }
+            }
+          },
           "credentialsConfigured": { "type": "boolean" },
           "acceptsToken": { "type": "boolean" },
           "polling": { "type": "boolean" },
@@ -5335,9 +5359,18 @@
                       "properties": {
                         "state": {
                           "type": "string",
-                          "enum": ["verified", "failed", "webhook_conflict", "no_webhook"]
+                          "enum": [
+                            "verified",
+                            "failed",
+                            "webhook_conflict",
+                            "no_webhook",
+                            "delivery_error",
+                            "polling_starting",
+                            "polling_error"
+                          ]
                         },
-                        "username": { "type": "string" }
+                        "username": { "type": "string" },
+                        "pendingUpdates": { "type": "integer" }
                       }
                     }
                   }

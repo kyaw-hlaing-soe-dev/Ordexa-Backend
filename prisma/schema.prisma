@@ -72,6 +72,7 @@ enum BusinessRole {
 }
 
 model Business {
+  telegramChats TelegramChat[]
   clerkOrgId           String?                  @unique @map("clerk_org_id")
   products             Product[]
   categories           ProductCategory[]
@@ -487,8 +488,8 @@ model OrderItem {
   createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   orderId     String         @map("order_id") @db.Uuid
   order       Order          @relation(fields: [businessId, orderId], references: [businessId, id], onDelete: Restrict)
-  variantId   String         @map("variant_id") @db.Uuid
-  variant     ProductVariant @relation(fields: [businessId, variantId], references: [businessId, id], onDelete: Restrict)
+  variantId   String?        @map("variant_id") @db.Uuid
+  variant     ProductVariant? @relation(fields: [businessId, variantId], references: [businessId, id], onDelete: Restrict)
   description String
   unitPrice   BigInt         @map("unit_price")
   quantity    Int
@@ -629,6 +630,7 @@ model TelegramConfiguration {
 }
 
 model TelegramWebhookReceipt {
+  reply Json?
   id         String   @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   businessId String   @map("business_id") @db.Uuid
   business   Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
@@ -638,6 +640,7 @@ model TelegramWebhookReceipt {
 
   @@id([businessId, id])
   @@unique([businessId, updateId])
+  @@index([updateId])
   @@index([businessId, receivedAt])
   @@map("telegram_webhook_receipts")
 }
@@ -713,4 +716,12 @@ model TelegramDraft {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   @@index([businessId, memberId, createdAt])
   @@map("telegram_drafts")
+}
+
+model TelegramChat {
+  chat String @id
+  businessId String @map("business_id") @db.Uuid
+  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  @@index([businessId])
+  @@map("telegram_chats")
 }

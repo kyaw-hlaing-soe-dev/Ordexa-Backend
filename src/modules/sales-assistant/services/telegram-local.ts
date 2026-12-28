@@ -2,6 +2,7 @@ import {
   Inject,
   Injectable,
   Logger,
+  ServiceUnavailableException,
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
@@ -16,11 +17,12 @@ import {
 @Injectable()
 export class TelegramLocal implements OnModuleInit, OnModuleDestroy {
   constructor(@Inject(TelegramDrafts) private drafts: TelegramDrafts) {}
+  private lastPollAt: number | null = null;
+  private pollFailed = false;
   private stop = new AbortController();
   private log = new Logger(TelegramLocal.name);
   onModuleInit() {
-    if (polling() && botToken() && process.env.TELEGRAM_BUSINESS_ID)
-      void this.loop();
+    if (polling() && botToken()) void this.loop();
   }
   onModuleDestroy() {
     this.stop.abort();
@@ -53,16 +55,33 @@ export class TelegramLocal implements OnModuleInit, OnModuleDestroy {
         })
         .parse(await this.call('getMe', {}, token));
       const webhook = z
-        .object({ url: z.string() })
+        .object({
+          url: z.string(),
+          pending_update_count: z.number().optional(),
+          last_error_date: z.number().optional(),
+        })
         .parse(await this.call('getWebhookInfo', {}, token));
       if (polling() && webhook.url)
-        return { state: 'webhook_conflict' } as const;
-      if (!polling() && !webhook.url) return { state: 'no_webhook' } as const;
+        return { state: 'webhook_conflict', username: bot.username } as const;
+      if (!polling() && !webhook.url)
+        return { state: 'no_webhook', username: bot.username } as const;
       if (token) {
         installLocalToken(shop, token);
         void this.loop();
       }
-      return { state: 'verified', username: bot.username } as const;
+      return {
+        state: polling()
+          ? this.pollFailed
+            ? 'polling_error'
+            : this.lastPollAt
+              ? 'verified'
+              : 'polling_starting'
+          : webhook.last_error_date
+            ? 'delivery_error'
+            : 'verified',
+        username: bot.username,
+        pendingUpdates: webhook.pending_update_count ?? 0,
+      } as const;
     } catch {
       return { state: 'failed' } as const;
     }
@@ -88,9 +107,8 @@ export class TelegramLocal implements OnModuleInit, OnModuleDestroy {
           },
         });
       } catch {
-        this.log.warn(
-          'Telegram reply unavailable. Send a message to display the active intake step again.',
-        );
+        this.log.warn('Telegram reply unavailable; delivery will retry.');
+        throw new ServiceUnavailableException('Telegram reply unavailable');
       }
     }
     return result.data;
@@ -109,6 +127,8 @@ export class TelegramLocal implements OnModuleInit, OnModuleDestroy {
               limit: 20,
             }),
           );
+        this.lastPollAt = Date.now();
+        this.pollFailed = false;
         for (const update of updates) {
           if (this.stop.signal.aborted) return;
           await this.dispatch(update);
@@ -116,6 +136,7 @@ export class TelegramLocal implements OnModuleInit, OnModuleDestroy {
         }
       } catch {
         if (this.stop.signal.aborted) return;
+        this.pollFailed = true;
         this.log.warn(
           'Polling paused. Check bot settings, webhook conflicts and connectivity.',
         );

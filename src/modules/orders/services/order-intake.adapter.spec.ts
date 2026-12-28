@@ -226,3 +226,44 @@ describe('OrderIntakeAdapter', () => {
     expect(moveAcrossWarehouses).not.toHaveBeenCalled();
   });
 });
+
+it('confirms custom lines without creating catalog entries or deducting stock', async () => {
+  moveAcrossWarehouses.mockClear();
+  createCustomer.mockResolvedValue({ id: 'customer' });
+  const tx = makeTx();
+  await new OrderIntakeAdapter({} as never).createConfirmedOrder(
+    {
+      ...input,
+      items: [
+        {
+          variantId: null,
+          isCustom: true,
+          description: 'Gift wrap',
+          quantity: 2,
+          unitPriceMmk: '500',
+        },
+      ],
+    },
+    tx,
+  );
+  expect(
+    (tx.order.create as ReturnType<typeof vi.fn>).mock.calls[0][0],
+  ).toEqual(
+    expect.objectContaining({
+      data: expect.objectContaining({
+        total: 1000n,
+        items: {
+          create: [
+            {
+              variantId: null,
+              description: 'Gift wrap',
+              quantity: 2,
+              unitPrice: 500n,
+            },
+          ],
+        },
+      }),
+    }),
+  );
+  expect(moveAcrossWarehouses).not.toHaveBeenCalled();
+});
