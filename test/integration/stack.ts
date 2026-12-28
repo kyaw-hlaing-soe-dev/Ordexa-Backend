@@ -10,6 +10,7 @@ import { promisify } from 'node:util';
 import { UnauthorizedException } from '@nestjs/common';
 import { seedAdmin } from '../../prisma/seeds/admin.seed.js';
 import assert from 'node:assert/strict';
+import { mock } from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
@@ -94,6 +95,25 @@ await app.init();
 const db = app.get(PrismaService);
 const api = request(app.getHttpServer());
 const root = '/api/v1';
+const telegramProvider = mock.method(
+  globalThis,
+  'fetch',
+  async (input: string) => {
+    const requestUrl = new URL(input);
+    assert.equal(requestUrl.hostname, 'api.telegram.org');
+    const method = requestUrl.pathname.split('/').at(-1);
+    assert.ok(
+      ['getMe', 'getWebhookInfo', 'sendMessage'].includes(method ?? ''),
+    );
+    const result =
+      method === 'getMe'
+        ? { is_bot: true, username: 'fixture_bot' }
+        : method === 'getWebhookInfo'
+          ? { url: 'https://fixture.invalid/webhook', pending_update_count: 0 }
+          : { message_id: 1 };
+    return Response.json({ ok: true, result });
+  },
+);
 const sync = (token: string) =>
   api
     .post(root + '/auth/sync')
@@ -176,12 +196,17 @@ try {
     await read(path).expect(200);
   }
   for (const actor of ['manager', 'staff']) {
-    for (const path of [
-      '/members',
-      '/sales-assistant/configuration',
-      '/marketing-planner/plans',
-    ])
+    for (const path of ['/members', '/marketing-planner/plans'])
       await read(path, actor).expect(403);
+  }
+  const telegramConfig = '/sales-assistant/configuration';
+  for (const actor of ['manager', 'staff']) {
+    await read(telegramConfig, actor).expect(200);
+    await api
+      .patch(base + telegramConfig)
+      .set('Authorization', 'Bearer ' + actor)
+      .send({ enabled: true })
+      .expect(403);
   }
   await read('/performance', 'staff').expect(403);
   await read('/performance', 'manager').expect(200);
@@ -805,7 +830,12 @@ try {
     .expect(200);
   const checkBot = () =>
     api.post(base + '/sales-assistant/configuration/check');
-  await checkBot().set('Authorization', 'Bearer staff').send({}).expect(403);
+  await checkBot().set('Authorization', 'Bearer other').send({}).expect(403);
+  const staffCheck = await checkBot()
+    .set('Authorization', 'Bearer staff')
+    .send({})
+    .expect(200);
+  assert.equal(staffCheck.body.data.state, 'verified');
   await checkBot()
     .set('Authorization', 'Bearer owner')
     .send({ token: '123456:' + 'x'.repeat(32) })
@@ -815,7 +845,14 @@ try {
     const receipt = await api
       .post(root + '/sales-assistant/webhook')
       .set('x-telegram-bot-api-secret-token', secret)
-      .send({ update_id })
+      .send({
+        update_id,
+        message: {
+          chat: { type: 'private', id: 789 },
+          from: { id: 789 },
+          text: '/start shop_' + shop,
+        },
+      })
       .expect(202);
     assert.deepEqual(receipt.body.data, {
       received: true,
@@ -837,26 +874,43 @@ try {
       message: { chat: { type: 'private', id }, from: { id }, text },
     });
   const pairCommand = '/pair ' + pairing.body.data.code;
-  await send(pairCommand);
-  await send(pairCommand, 456);
-  await send('Wrong sender', 456);
-  await send('cancel me');
-  await send('Cancel');
-  await send('Su Su');
-  await send('Su Su', 123, seq);
-  await send('Phone: 09123456789');
-  await send('Yangon');
-  await send('Done');
-  await send('Done');
+  const paired = await send(pairCommand);
+  assert.match(paired.reply ?? '', /Connected/);
+  const reused = await send(pairCommand, 456);
+  assert.match(reused.reply ?? '', /Pair this private chat/);
+  const menu = await send('/start');
+  assert.ok('markup' in menu);
+  const orderButton = menu.markup?.inline_keyboard
+    .flat()
+    .find((button) => button.callback_data.startsWith('menu:order:'));
+  assert.ok(orderButton);
+  const orderPrompt = await telegram.receive({
+    update_id: ++seq,
+    callback_query: {
+      id: String(seq),
+      data: orderButton.callback_data,
+      from: { id: 123 },
+      message: { chat: { id: 123, type: 'private' } },
+    },
+  });
+  assert.match(orderPrompt.reply ?? '', /name/i);
+  assert.match((await send('/cancel')).reply ?? '', /cancelled/i);
+
   const inbox = async () =>
     (await read('/telegram', 'staff').expect(200)).body.data.drafts;
+  assert.equal((await inbox()).length, 0);
+  const seller = await db.telegramSeller.findFirstOrThrow({
+    where: { businessId: shop, chat: '123' },
+  });
+  // Existing web drafts remain reviewable after the switch to guided bot intake.
+  const seedDraft = (messages: string[]) =>
+    db.telegramDraft.create({
+      data: { businessId: shop, memberId: seller.memberId, messages },
+    });
+  const seeded = await seedDraft(['Su Su', 'Phone: 09123456789', 'Yangon']);
   const drafts = await inbox();
   assert.equal(drafts.length, 1);
-  assert.deepEqual(drafts[0].messages, [
-    'Su Su',
-    'Phone: 09123456789',
-    'Yangon',
-  ]);
+  assert.equal(drafts[0].id, seeded.id);
   assert.equal(
     (await read('/telegram').expect(200)).body.data.drafts.length,
     0,
@@ -1006,11 +1060,12 @@ try {
     .send(settings)
     .expect(200);
   if (process.env.ORDEXA_BROWSER_TEST) {
-    await send('Name: Telegram buyer');
-    await send('Phone: 09112233445');
-    await send('Address: Yangon');
-    await send('sku=WEB123 qty=2');
-    await send('Done');
+    await seedDraft([
+      'Name: Telegram buyer',
+      'Phone: 09112233445',
+      'Address: Yangon',
+      'sku=WEB123 qty=2',
+    ]);
     browserMode = true;
     await app.listen(0, '127.0.0.1');
     const { stdout } = await promisify(execFile)(
@@ -1107,5 +1162,6 @@ try {
   );
   console.log('Stack checks passed');
 } finally {
+  telegramProvider.mock.restore();
   await app.close();
 }
