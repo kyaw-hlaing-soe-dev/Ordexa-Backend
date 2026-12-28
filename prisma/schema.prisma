@@ -599,7 +599,7 @@ model TelegramDraft {
 model TelegramChat {
   chat String @id
   businessId String @map("business_id") @db.Uuid
-  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   @@index([businessId])
   @@map("telegram_chats")
 }
