@@ -1,10 +1,5 @@
 import { TelegramDrafts } from '../../src/modules/sales-assistant/services/telegram-drafts.js';
 import jpeg from 'jpeg-js';
-import {
-  MarketingAnalystModule,
-  MarketingAnalystService,
-} from '../../src/modules/marketing-analyst/index.js';
-import { AiJobsService } from '../../src/modules/ai-usage/index.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { UnauthorizedException } from '@nestjs/common';
@@ -23,7 +18,6 @@ import { CustomersModule } from '../../src/modules/customers/index.js';
 import { BusinessProfileModule } from '../../src/modules/business-profile/index.js';
 import { AnalyticsModule } from '../../src/modules/analytics/index.js';
 import { AdminModule } from '../../src/modules/admin/index.js';
-import { MarketingPlannerModule } from '../../src/modules/marketing-planner/index.js';
 import { SalesAssistantModule } from '../../src/modules/sales-assistant/index.js';
 import { HealthModule } from '../../src/modules/health/index.js';
 const url = new URL(process.env.DATABASE_URL ?? '');
@@ -45,14 +39,12 @@ const adminToken = randomUUID();
 const moduleRef = await Test.createTestingModule({
   imports: [
     MembershipsModule,
-    MarketingAnalystModule,
     InventoryModule,
     OrdersModule,
     CustomersModule,
     BusinessProfileModule,
     AnalyticsModule,
     AdminModule,
-    MarketingPlannerModule,
     SalesAssistantModule,
     HealthModule,
   ],
@@ -186,18 +178,15 @@ try {
     '/customers',
     '/profile',
     '/members',
-    '/marketing-planner/plans',
     '/sales-assistant/configuration',
     '/dashboard',
-    '/performance',
   ]) {
     console.log('Checking', path);
     await read(path, 'other').expect(403);
     await read(path).expect(200);
   }
   for (const actor of ['manager', 'staff']) {
-    for (const path of ['/members', '/marketing-planner/plans'])
-      await read(path, actor).expect(403);
+    await read('/members', actor).expect(403);
   }
   const telegramConfig = '/sales-assistant/configuration';
   for (const actor of ['manager', 'staff']) {
@@ -208,8 +197,10 @@ try {
       .send({ enabled: true })
       .expect(403);
   }
-  await read('/performance', 'staff').expect(403);
-  await read('/performance', 'manager').expect(200);
+  for (const retired of ['/performance', '/marketing-planner/plans']) {
+    await read(retired).expect(404);
+    await write(retired, {}).expect(404);
+  }
   await write('/products', {}, randomUUID(), 'other').expect(403);
 
   await read('/orders', 'staff').expect(403);
@@ -239,17 +230,6 @@ try {
     .set('Authorization', owner)
     .expect(200);
   await read(customerPath).expect(404);
-  const plans = '/marketing-planner/plans';
-  const draft = { title: 'Test draft', payload: { notes: 'Test' } };
-  const plan = (await write(plans, draft).expect(201)).body.data;
-  const planPath = base + plans + '/' + plan.id;
-  await api
-    .patch(planPath)
-    .set('Authorization', owner)
-    .send({ ...draft, title: 'Updated' })
-    .expect(200);
-  assert.equal((await read(plans)).body.data[0].title, 'Updated');
-  await api.delete(planPath).set('Authorization', owner).expect(204);
   const product = {
     name: 'တီရှပ်',
     sku: 'TEE',
@@ -1021,36 +1001,6 @@ try {
     .set('Authorization', mfa)
     .send({ enabled: true, monthlyRequestLimit: 1 })
     .expect(200);
-  const analyst = app.get(MarketingAnalystService);
-  const queue = (role: 'OWNER' | 'STAFF') =>
-    analyst.queueResearch(
-      {
-        subject: role.toLowerCase() + run,
-        organization: 'a' + run,
-        shopRole: role,
-      },
-      shop,
-      { product: 'test' },
-    );
-  await assert.rejects(queue('STAFF'), { status: 403 });
-  const attempts = await Promise.allSettled([queue('OWNER'), queue('OWNER')]);
-  assert.equal(attempts.filter((r) => r.status === 'fulfilled').length, 1);
-  assert.equal(
-    attempts.find((r) => r.status === 'rejected')?.reason.status,
-    429,
-  );
-  const job = await db.aiJob.findFirstOrThrow({ where: { businessId: shop } });
-  assert.equal(job.status, 'QUEUED');
-  const jobs = app.get(AiJobsService);
-  const claimed = await jobs.claimNext('MARKETING_ANALYST', shop);
-  assert.equal(claimed?.id, job.id);
-  await assert.rejects(jobs.complete(randomUUID(), job.id, { fixture: true }), {
-    status: 409,
-  });
-  await jobs.fail(shop, job.id, 'PROVIDER_UNAVAILABLE');
-  await assert.rejects(jobs.complete(shop, job.id, { fixture: true }), {
-    status: 409,
-  });
   const settings = (
     await api.get(admin + '/settings').set('Authorization', mfa)
   ).body.data;

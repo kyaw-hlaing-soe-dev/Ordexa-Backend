@@ -34,15 +34,25 @@ const categories = new Set([
   'home',
   'other',
 ]);
-const usageRecordLimit = 50_000;
-const usageDay = new Intl.DateTimeFormat('sv-SE', {
-  timeZone: 'Asia/Yangon',
-});
-
 function details(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
+}
+
+// Retired fields can still occur in versioned settings and historical audits.
+function storedSettings(raw: unknown) {
+  const value = { ...details(raw) };
+  const defaults = { ...details(value.defaults) };
+  for (const key of ['analyst', 'planner']) {
+    delete value[key];
+    delete defaults[key];
+  }
+  return platformSettingsSchema.parse({
+    ...defaultSettings,
+    ...value,
+    defaults: { ...defaultSettings.defaults, ...defaults },
+  });
 }
 
 function auditValue(value: unknown): string {
@@ -218,13 +228,7 @@ export class AdminRepository {
       orderBy: { version: 'desc' },
     });
     if (!setting) return defaultSettings;
-    const value = details(setting.value);
-    const defaults = details(value.defaults);
-    return platformSettingsSchema.parse({
-      ...defaultSettings,
-      ...value,
-      defaults: { ...defaultSettings.defaults, ...defaults },
-    });
+    return storedSettings(setting.value);
   }
 
   async listAuditLogs() {
@@ -289,62 +293,17 @@ export class AdminRepository {
 
   async aiUsage() {
     const now = new Date();
-    const since = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
     const month = new Date(
       Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
     );
-    const [jobs, monthly] = await Promise.all([
-      this.db.aiJob.findMany({
-        where: { createdAt: { gte: since } },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        take: usageRecordLimit,
-        select: {
-          businessId: true,
-          feature: true,
-          status: true,
-          createdAt: true,
-        },
-      }),
-      this.db.aiUsagePeriod.findMany({
-        where: { month },
-        select: { businessId: true, requestsUsed: true },
-      }),
-    ]);
-    const grouped = new Map<
-      string,
-      {
-        shop: string;
-        day: string;
-        feature: 'analyst' | 'planner';
-        requests: number;
-        failed: number;
-      }
-    >();
-    for (const job of jobs) {
-      const feature =
-        job.feature === 'MARKETING_ANALYST' ? 'analyst' : 'planner';
-      const day = usageDay.format(job.createdAt);
-      const key = `${job.businessId}:${day}:${feature}`;
-      const record = grouped.get(key) ?? {
-        shop: job.businessId,
-        day,
-        feature,
-        requests: 0,
-        failed: 0,
-      };
-      record.requests += 1;
-      if (job.status === 'FAILED') record.failed += 1;
-      grouped.set(key, record);
-    }
+    const monthly = await this.db.aiUsagePeriod.findMany({
+      where: { month },
+      select: { businessId: true, requestsUsed: true },
+    });
     return {
-      data: [...grouped.values()].map((record) => ({
-        ...record,
-        input: null,
-        output: null,
-        cents: null,
-      })),
-      available: true,
-      features: ['analyst', 'planner'],
+      data: [],
+      available: false,
+      features: [],
       monthly: monthly.map((period) => ({
         businessId: period.businessId,
         requestsUsed: period.requestsUsed,
@@ -353,7 +312,7 @@ export class AdminRepository {
       resetsAt: new Date(
         Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + 1, 1),
       ).toISOString(),
-      truncated: jobs.length === usageRecordLimit,
+      truncated: false,
     };
   }
 
@@ -487,21 +446,10 @@ export class AdminRepository {
           where: { key: 'platform' },
           orderBy: { version: 'desc' },
         });
-        const previous = latest
-          ? platformSettingsSchema.parse({
-              ...defaultSettings,
-              ...details(latest.value),
-              defaults: {
-                ...defaultSettings.defaults,
-                ...details(details(latest.value).defaults),
-              },
-            })
-          : defaultSettings;
+        const previous = storedSettings(latest?.value);
         if (
           JSON.stringify(value.defaults) !==
             JSON.stringify(previous.defaults) ||
-          value.analyst !== previous.analyst ||
-          value.planner !== previous.planner ||
           value.assistant !== previous.assistant
         )
           throw new BadRequestException(

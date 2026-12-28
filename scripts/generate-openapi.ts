@@ -7,11 +7,6 @@ const count = { type: 'integer', minimum: 0 };
 const money = { ...text, nullable: true, pattern: '^(0|[1-9][0-9]*)$' };
 const uuid = { ...text, format: 'uuid' };
 const period = { ...text, enum: ['today', 'week', 'month'], default: 'today' };
-const performancePeriod = {
-  ...text,
-  enum: ['today', 'week', 'days30', 'month'],
-  default: 'week',
-};
 function object(properties: Record<string, unknown>, optional: string[] = []) {
   return {
     type: 'object',
@@ -54,90 +49,6 @@ const dashboard = object({
     }),
   },
 });
-const evidence = object(
-  {
-    source: { ...text, enum: ['USER_SUBMITTED'] },
-    sourceId: text,
-    sourceUrl: { ...text, format: 'uri', pattern: '^https://' },
-    title: text,
-    observedAt: { ...text, format: 'date-time' },
-    confidence: { type: 'number', minimum: 0, maximum: 1 },
-    metrics: { type: 'object', additionalProperties: true },
-  },
-  ['sourceId', 'sourceUrl', 'title', 'observedAt', 'confidence', 'metrics'],
-);
-const plan = object({
-  id: uuid,
-  businessId: uuid,
-  title: text,
-  status: { ...text, enum: ['DRAFT', 'APPROVED', 'ARCHIVED'] },
-  payload: { type: 'object', additionalProperties: true },
-  evidence: { type: 'array', items: evidence, nullable: true },
-  createdAt: { ...text, format: 'date-time' },
-  updatedAt: { ...text, format: 'date-time' },
-});
-const planInput = object(
-  {
-    title: { ...text, minLength: 1, maxLength: 180 },
-    payload: { type: 'object', additionalProperties: true },
-    evidence: { type: 'array', maxItems: 100, items: evidence },
-  },
-  ['evidence'],
-);
-const performanceCounts = object({
-  views: { ...count, nullable: true },
-  likes: { ...count, nullable: true },
-  comments: { ...count, nullable: true },
-  shares: { ...count, nullable: true },
-});
-const performanceEvidence = object(
-  {
-    source: text,
-    url: { ...text, format: 'uri', pattern: '^https://' },
-    observedAt: { ...text, format: 'date-time' },
-    note: { ...text, maxLength: 500 },
-  },
-  ['url', 'observedAt', 'note'],
-);
-const performance = object(
-  {
-    businessId: uuid,
-    provider: { ...text, enum: ['tiktok'] },
-    period: performancePeriod,
-    status: { ...text, enum: ['unavailable', 'available_unverified'] },
-    account: { ...text, nullable: true },
-    observedAt: { ...text, format: 'date-time', nullable: true },
-    report: {
-      ...object(
-        {
-          totals: performanceCounts,
-          previous: { ...performanceCounts, nullable: true },
-          daily: {
-            type: 'array',
-            items: object({
-              date: { ...text, format: 'date' },
-              views: { ...count, nullable: true },
-              likes: { ...count, nullable: true },
-              comments: { ...count, nullable: true },
-              shares: { ...count, nullable: true },
-            }),
-          },
-          videos: {
-            type: 'array',
-            items: { type: 'object', additionalProperties: true },
-          },
-        },
-        ['previous'],
-      ),
-      nullable: true,
-    },
-    evidence: { type: 'array', items: performanceEvidence },
-    verification: { ...text, enum: ['not_verified'] },
-    message: text,
-    source: text,
-  },
-  ['message', 'source'],
-);
 const telegramConfiguration = object({
   businessId: uuid,
   enabled: { type: 'boolean' },
@@ -258,9 +169,6 @@ const contract = {
       }),
       SessionEnvelope: object({ data: reference('SessionData') }),
       ShopDashboard: dashboard,
-      PerformanceResponse: performance,
-      SavedMarketingPlan: plan,
-      SavedMarketingPlanInput: planInput,
       TelegramConfiguration: telegramConfiguration,
     },
   },
@@ -322,125 +230,6 @@ const contract = {
           '401': json('Missing or invalid session', error),
           '403': json('Shop access denied', error),
           '503': json('Dashboard unavailable', error),
-        },
-      },
-    },
-    '/api/v1/businesses/{businessId}/performance': {
-      get: {
-        operationId: 'getBusinessPerformance',
-        description:
-          'Reads tenant-scoped imported metrics. Missing or malformed snapshots return unavailable. Imported values are never represented as live-verified provider data.',
-        security: [{ bearer: [] }],
-        parameters: [
-          { in: 'path', name: 'businessId', required: true, schema: uuid },
-          { in: 'query', name: 'period', schema: performancePeriod },
-        ],
-        responses: {
-          '200': json(
-            'Authenticated performance snapshot or explicit unavailable status',
-            object({
-              data: { $ref: '#/components/schemas/PerformanceResponse' },
-            }),
-          ),
-          '400': json('Invalid period or business ID', error),
-          '401': json('Missing or invalid session', error),
-          '403': json('Shop access denied', error),
-        },
-      },
-    },
-    '/api/v1/businesses/{businessId}/marketing-planner/plans': {
-      get: {
-        operationId: 'listSavedMarketingPlans',
-        security: [{ bearer: [] }],
-        parameters: [
-          { in: 'path', name: 'businessId', required: true, schema: uuid },
-        ],
-        responses: {
-          '200': json(
-            'Business-scoped saved marketing plans',
-            object({
-              data: {
-                type: 'array',
-                items: { $ref: '#/components/schemas/SavedMarketingPlan' },
-              },
-            }),
-          ),
-          '401': json('Missing or invalid session', error),
-          '403': json('Shop access denied', error),
-        },
-      },
-      post: {
-        operationId: 'saveMarketingPlan',
-        description:
-          'Saves a draft only. User-submitted evidence cannot claim provider verification.',
-        security: [{ bearer: [] }],
-        parameters: [
-          { in: 'path', name: 'businessId', required: true, schema: uuid },
-        ],
-        requestBody: {
-          required: true,
-          content: {
-            'application/json': {
-              schema: { $ref: '#/components/schemas/SavedMarketingPlanInput' },
-            },
-          },
-        },
-        responses: {
-          '201': json(
-            'Saved draft plan',
-            object({
-              data: { $ref: '#/components/schemas/SavedMarketingPlan' },
-            }),
-          ),
-          '400': json('Invalid plan data', error),
-          '401': json('Missing or invalid session', error),
-          '403': json('Only owners and managers can save plans', error),
-        },
-      },
-    },
-    '/api/v1/businesses/{businessId}/marketing-planner/plans/{planId}': {
-      patch: {
-        operationId: 'updateSavedMarketingPlan',
-        security: [{ bearer: [] }],
-        parameters: [
-          { in: 'path', name: 'businessId', required: true, schema: uuid },
-          { in: 'path', name: 'planId', required: true, schema: uuid },
-        ],
-        requestBody: {
-          required: true,
-          content: {
-            'application/json': {
-              schema: { $ref: '#/components/schemas/SavedMarketingPlanInput' },
-            },
-          },
-        },
-        responses: {
-          '200': json(
-            'Updated saved draft plan',
-            object({
-              data: { $ref: '#/components/schemas/SavedMarketingPlan' },
-            }),
-          ),
-          '400': json('Invalid plan data', error),
-          '401': json('Missing or invalid session', error),
-          '403': json('Only owners and managers can update plans', error),
-          '404': json('Plan not found', error),
-          '409': json('Only draft plans can be updated', error),
-        },
-      },
-      delete: {
-        operationId: 'deleteSavedMarketingPlan',
-        security: [{ bearer: [] }],
-        parameters: [
-          { in: 'path', name: 'businessId', required: true, schema: uuid },
-          { in: 'path', name: 'planId', required: true, schema: uuid },
-        ],
-        responses: {
-          '204': { description: 'Draft plan deleted' },
-          '401': json('Missing or invalid session', error),
-          '403': json('Only owners and managers can delete plans', error),
-          '404': json('Plan not found', error),
-          '409': json('Only draft plans can be deleted', error),
         },
       },
     },

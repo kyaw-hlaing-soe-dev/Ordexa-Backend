@@ -11,9 +11,6 @@ import { AnalyticsModule } from './modules/analytics/index.js';
 import { AdminModule } from './modules/admin/index.js';
 import { MembershipsModule } from './modules/memberships/index.js';
 import { CustomersModule } from './modules/customers/index.js';
-import { MarketingAnalystModule } from './modules/marketing-analyst/index.js';
-import { MarketingPlannerModule } from './modules/marketing-planner/index.js';
-import { AiUsageModule } from './modules/ai-usage/index.js';
 import { HealthModule } from './modules/health/index.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
@@ -23,9 +20,6 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     AdminModule,
     MembershipsModule,
     CustomersModule,
-    MarketingAnalystModule,
-    MarketingPlannerModule,
-    AiUsageModule,
     HealthModule,
     AuthModule,
     BusinessProfileModule,
