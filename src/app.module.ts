@@ -3,19 +3,13 @@ import { createObserveModule } from '@nestjs/observe';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { AuthModule } from './modules/auth/index.js';
-import { UsersModule } from './modules/users/index.js';
 import { BusinessProfileModule } from './modules/business-profile/index.js';
-import { ProductsModule } from './modules/products/index.js';
 import { InventoryModule } from './modules/inventory/index.js';
 import { OrdersModule } from './modules/orders/index.js';
 import { SalesAssistantModule } from './modules/sales-assistant/index.js';
-import { NotificationsModule } from './modules/notifications/index.js';
 import { AnalyticsModule } from './modules/analytics/index.js';
 import { AdminModule } from './modules/admin/index.js';
 import { MembershipsModule } from './modules/memberships/index.js';
-import { BusinessesModule } from './modules/businesses/index.js';
-import { SettingsModule } from './modules/settings/index.js';
-import { AuditLogsModule } from './modules/audit-logs/index.js';
 import { CustomersModule } from './modules/customers/index.js';
 import { MarketingAnalystModule } from './modules/marketing-analyst/index.js';
 import { MarketingPlannerModule } from './modules/marketing-planner/index.js';
@@ -28,22 +22,16 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
   imports: [
     AdminModule,
     MembershipsModule,
-    BusinessesModule,
-    SettingsModule,
-    AuditLogsModule,
     CustomersModule,
     MarketingAnalystModule,
     MarketingPlannerModule,
     AiUsageModule,
     HealthModule,
     AuthModule,
-    UsersModule,
     BusinessProfileModule,
-    ProductsModule,
     InventoryModule,
     OrdersModule,
     SalesAssistantModule,
-    NotificationsModule,
     AnalyticsModule,
     // Distributed tracing, auto-correlated logs, request/job metrics, error
     // telemetry, alarms, and more — out of the box. Sign up at https://observe.nestjs.com,
