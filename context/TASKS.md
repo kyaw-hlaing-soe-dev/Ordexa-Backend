@@ -84,3 +84,7 @@ Local verification used PostgreSQL 17 and synthetic shop sessions. Lint, types, 
 Use the private staging shop with PILOT_BUSINESS_ID, APP_ENV=staging and MANUAL_ORDERS=true. Match the web pilot switches. Confirm the hosted pool accepts the UTC connection option, the session timezone is UTC and historical rows agree with actual local delivery and refund times. Investigate any prior shifted timestamps separately. Recheck real Clerk owner, manager, staff, revoked access and a second tenant. Exercise network failure and large exports under hosted limits. Record image digests, migration status, restore rehearsal and rollback evidence. Have the owner reconcile a day and month to the order book and courier statements. Keep production closed until those checks pass.
 
 Monitor report latency, failures and mismatches without customer data. If totals diverge, authorization fails or essential actions become unreadable, deny both report routes at ingress and restore the previous compatible web/API images. Preserve order and inventory access. Retest before re-enabling.
+
+## Telegram multi-tenant implementation (2026-12-28)
+
+Implemented platform bot links/health, durable shop routing, staff menu/intake, partial search/custom items, direct order confirmation and Add Product. See [progress tracker](progress-tracker.md#2026-12-28---multi-tenant-telegram-staff-assistant) for checks, zero code/test TODO counts and five rollout gates. This supersedes the historical single-shop Telegram environment assumption.

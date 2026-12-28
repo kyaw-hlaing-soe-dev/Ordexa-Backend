@@ -1,6 +1,7 @@
 import { orderCustomer } from '../../customers/index.js';
 import {
   BadRequestException,
+  ConflictException,
   Inject,
   Injectable,
   ServiceUnavailableException,
@@ -74,7 +75,11 @@ export class OrderIntakeAdapter implements OrderIntakePort {
       where: {
         businessId: input.businessId,
         status: 'ACTIVE',
-        role: { in: ['OWNER', 'MANAGER'] },
+        ...(input.memberId
+          ? { id: input.memberId }
+          : { role: { in: ['OWNER', 'MANAGER'] as ('OWNER' | 'MANAGER')[] } }),
+        user: { status: 'ACTIVE' },
+        business: { status: 'ACTIVE' },
       },
       orderBy: [{ role: 'asc' }, { createdAt: 'asc' }],
       select: { id: true },
@@ -87,8 +92,19 @@ export class OrderIntakeAdapter implements OrderIntakePort {
     const byId = new Map<string, number>();
     const bySku = new Map<string, number>();
     for (const item of input.items) {
-      if (item.isCustom)
-        throw new BadRequestException('UNSUPPORTED_CUSTOM_ITEM');
+      if (item.isCustom) {
+        if (
+          item.variantId ||
+          !item.description.trim() ||
+          item.description.length > 120 ||
+          !/^[1-9][0-9]{0,11}$/.test(item.unitPriceMmk ?? '') ||
+          !Number.isSafeInteger(item.quantity) ||
+          item.quantity < 1 ||
+          item.quantity > 10000
+        )
+          throw new BadRequestException('INVALID_CUSTOM_ITEM');
+        continue;
+      }
       if (!Number.isSafeInteger(item.quantity) || item.quantity <= 0)
         throw new BadRequestException('INVALID_QUANTITY');
       if (item.variantId) {
@@ -105,7 +121,7 @@ export class OrderIntakeAdapter implements OrderIntakePort {
         throw new BadRequestException('UNSUPPORTED_CUSTOM_ITEM');
       }
     }
-    if (!byId.size && !bySku.size)
+    if (!input.items.length || input.items.length > 10)
       throw new BadRequestException('NO_ITEMS_PARSED');
 
     const variants = await tx.productVariant.findMany({
@@ -137,8 +153,26 @@ export class OrderIntakeAdapter implements OrderIntakePort {
       requested.set(match.id, (requested.get(match.id) ?? 0) + quantity);
     }
 
+    for (const item of input.items) {
+      if (item.isCustom) continue;
+      const variant = item.variantId
+        ? variantsById.get(item.variantId)
+        : variants.find(
+            (v) => v.sku.toLowerCase() === item.sku?.trim().toLowerCase(),
+          );
+      if (
+        item.unitPriceMmk !== undefined &&
+        variant?.price.toString() !== item.unitPriceMmk
+      )
+        throw new ConflictException('PRICE_CHANGED');
+    }
     const variantIds = [...requested.keys()].sort();
-    const items = variantIds.map((id) => {
+    const items: {
+      variantId: string | null;
+      quantity: number;
+      unitPrice: bigint;
+      description: string;
+    }[] = variantIds.map((id) => {
       const v = variantsById.get(id)!;
       return {
         variantId: v.id,
@@ -147,6 +181,16 @@ export class OrderIntakeAdapter implements OrderIntakePort {
         description: [v.product.name, v.label].filter(Boolean).join(' / '),
       };
     });
+    items.push(
+      ...input.items
+        .filter((i) => i.isCustom)
+        .map((i) => ({
+          variantId: null,
+          quantity: i.quantity,
+          unitPrice: BigInt(i.unitPriceMmk!),
+          description: i.description,
+        })),
+    );
     const subtotal = items.reduce(
       (sum, i) => sum + i.unitPrice * BigInt(i.quantity),
       0n,
@@ -155,8 +199,7 @@ export class OrderIntakeAdapter implements OrderIntakePort {
       subtotal <= 0n ||
       subtotal > BigInt(Number.MAX_SAFE_INTEGER) ||
       !input.customer.name.trim() ||
-      !input.customer.phone.trim() ||
-      !input.customer.deliveryAddress.trim()
+      !input.customer.phone.trim()
     )
       throw new BadRequestException();
 

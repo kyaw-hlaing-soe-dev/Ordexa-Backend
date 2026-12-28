@@ -12,7 +12,7 @@ import type {
 import { withIdempotency } from '../../../common/idempotency.js';
 import { move } from '../../inventory/index.js';
 import type { Action } from '../dto/workflow.js';
-import { quote, type State } from './refunds.js';
+import { lineKey, quote, type State } from './refunds.js';
 type Tx = Prisma.TransactionClient;
 function check(condition: unknown): asserts condition {
   if (!condition) throw new ConflictException();
@@ -155,7 +155,7 @@ export async function runWorkflow(
           }),
         );
         for (const i of o.items) {
-          const v = i.variantId;
+          const v = lineKey(i);
           const good = a.sellable[v],
             bad = a.damaged[v];
           check(
@@ -163,12 +163,12 @@ export async function runWorkflow(
               bad >= 0 &&
               good + bad <= i.quantity - (s.excluded?.[v] ?? 0),
           );
-          if (good)
+          if (good && i.variantId)
             await move(
               tx,
               businessId,
               m.id,
-              v,
+              i.variantId,
               good,
               'Return inspected',
               id,
@@ -217,7 +217,7 @@ export async function runWorkflow(
           units[v] = (units[v] ?? 0) + n;
         if (status === 'NEW') {
           s.excluded = { ...units };
-          if (o.items.every((i) => units[i.variantId] === i.quantity))
+          if (o.items.every((i) => units[lineKey(i)] === i.quantity))
             status = 'CANCELLED';
         }
         if (BigInt(s.refunded) === o.total) {

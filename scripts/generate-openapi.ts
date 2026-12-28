@@ -142,6 +142,24 @@ const telegramConfiguration = object({
   businessId: uuid,
   enabled: { type: 'boolean' },
   botUsername: { ...text, nullable: true },
+  deepLink: { ...text, nullable: true },
+  health: object({
+    mode: { ...text, enum: ['webhook', 'polling'] },
+    state: {
+      ...text,
+      enum: [
+        'unavailable',
+        'verified',
+        'failed',
+        'webhook_conflict',
+        'no_webhook',
+        'delivery_error',
+        'polling_starting',
+        'polling_error',
+      ],
+    },
+    pendingUpdates: { type: 'integer', nullable: true },
+  }),
   credentialsConfigured: { type: 'boolean' },
   acceptsToken: { type: 'boolean' },
   polling: { type: 'boolean' },
@@ -457,11 +475,15 @@ const contract = {
                       'failed',
                       'webhook_conflict',
                       'no_webhook',
+                      'delivery_error',
+                      'polling_starting',
+                      'polling_error',
                     ],
                   },
                   username: text,
+                  pendingUpdates: { type: 'integer' },
                 },
-                ['username'],
+                ['username', 'pendingUpdates'],
               ),
             }),
           ),
@@ -521,7 +543,7 @@ const contract = {
       post: {
         operationId: 'receiveTelegramWebhook',
         description:
-          'Requires the X-Telegram-Bot-Api-Secret-Token header. Groups private seller messages into drafts for review in Orders.',
+          'Requires the X-Telegram-Bot-Api-Secret-Token header. Runs paired private-chat order intake with inline confirmation; creates confirmed orders through the Orders intake port.',
         parameters: [
           {
             in: 'header',
@@ -545,7 +567,7 @@ const contract = {
               data: object({
                 received: { type: 'boolean', enum: [true] },
                 duplicate: { type: 'boolean' },
-                processed: { type: 'boolean', enum: [false] },
+                processed: { type: 'boolean' },
               }),
             }),
           ),

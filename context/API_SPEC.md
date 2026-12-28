@@ -88,9 +88,9 @@ The current backend snapshot also includes these additive routes:
 | POST, PATCH | `/api/v1/businesses/:businessId/marketing-planner/plans[/:planId]` | Owner or manager; saves/updates drafts only. Evidence accepted from the browser is marked `USER_SUBMITTED`; provider-imported evidence is not accepted from clients. |
 | DELETE | `/api/v1/businesses/:businessId/marketing-planner/plans/:planId` | Owner or manager; draft plans only. |
 | GET, PATCH | `/api/v1/businesses/:businessId/sales-assistant/configuration` | Verified shop member can read; only the owner can change the enabled flag. Credentials are environment-only and never returned. Status is `configured_unverified`, not connected or verified. |
-| POST | `/api/v1/sales-assistant/webhook` | Public transport endpoint, protected by `X-Telegram-Bot-Api-Secret-Token`; uses server-side `TELEGRAM_BUSINESS_ID`. Stores only update IDs and event types, does not persist the Telegram payload, and reports `processed: false`. |
+| POST | `/api/v1/sales-assistant/webhook` | Public transport endpoint, protected by `X-Telegram-Bot-Api-Secret-Token`; uses server-side `TELEGRAM_BUSINESS_ID`. Deduplicates update IDs, processes paired private-chat intake and confirmation callbacks, and reports whether an order was processed. It does not persist the Telegram payload. |
 
-`TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` and `TELEGRAM_BUSINESS_ID` are configured only on the backend. The example environment file contains blank values. Setting `enabled` does not register Telegram's webhook or verify bot ownership. Updates are receipt-only and no conversation, order or response workflow is active.
+`TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` and `TELEGRAM_BUSINESS_ID` are configured only on the backend. The example environment file contains blank values. The connection check verifies the backend-configured bot, but setting `enabled` does not register Telegram's webhook. Paired private-chat updates support guided order intake and inline confirmation; development polling and webhook delivery use the same receiver.
 
 The additive migration adds RLS-enabled per-business AI request quotas, monthly counters, durable job states, analyst evidence fields, saved marketing plans, Telegram settings/receipt records and performance snapshots. AI requests are counted atomically against a monthly request limit; absent or disabled limits fail closed. The queue is a persistence/claim/transition foundation only: no worker, AI provider, source collector or live provider adapter is configured. Do not equate request counts with provider tokens or spend.
 
@@ -111,3 +111,11 @@ The shop-scoped implementation is under `/api/v1/businesses/:businessId`:
 | POST | `/orders`, `/orders/:id/{confirm,pack,deliver,cancel}` | Idempotent creation and guarded status transitions; confirmation deducts stock and cancellation reverses its movements transactionally. |
 
 These routes are implemented locally but have not yet been published through the shared OpenAPI compatibility gate or verified against a live database. The additive warehouse migration is not applied. The frontend keeps the `demo` fixture paths and uses authenticated API adapters for live catalog, customers and orders. Payment-provider results, provider connections and live customer/order data are not simulated as verified.
+
+## Guided Telegram intake (2026-12-27)
+
+The webhook now handles private paired-chat sessions and inline confirmation through Orders, replacing raw-message draft creation. Its response envelope and secret header are unchanged. Configuration retains `acceptsToken` but returns false: tokens must be configured on the backend. Polling accepts messages and callbacks. See [Telegram intake](TELEGRAM_INTAKE.md) for commands, session storage, optional address, quoted prices and delivery limitations.
+
+## Multi-tenant Telegram (2026-12-28)
+
+Configuration GET/PATCH now return platform botUsername, shop deepLink and transport health. GET/check permit active staff as well as owners; PATCH remains owner-only. Webhook routing uses durable chat/shop bindings and saved replies; single-shop environment routing is deprecated. Exact DTOs, statuses, pairing, custom order-line compatibility and deployment instructions are in [Telegram intake](TELEGRAM_INTAKE.md). The generated OpenAPI snapshot was updated. No tokens are returned or installed from clients.

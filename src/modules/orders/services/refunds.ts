@@ -22,7 +22,17 @@ export type State = {
   units?: Units;
   excluded?: Units;
 };
-type Line = { variantId: string; unitPrice: bigint; quantity: number };
+type Line = {
+  id?: string;
+  variantId: string | null;
+  unitPrice: bigint;
+  quantity: number;
+};
+export function lineKey(line: Pick<Line, 'id' | 'variantId'>): string {
+  if (line.variantId) return line.variantId;
+  if (line.id) return line.id;
+  throw new ConflictException('Custom line identity missing');
+}
 export function quote(
   order: {
     items: Line[];
@@ -40,17 +50,15 @@ export function quote(
   let amount = 0n,
     full = true;
   if (
-    Object.keys(units).some(
-      (id) => !order.items.some((l) => l.variantId === id),
-    )
+    Object.keys(units).some((id) => !order.items.some((l) => lineKey(l) === id))
   )
     throw new ConflictException();
   for (const l of order.items) {
     const net =
-      l.unitPrice * BigInt(l.quantity) - BigInt(discounts[l.variantId]);
-    gross += l.unitPrice * BigInt(units[l.variantId] ?? 0);
-    const before = state.units?.[l.variantId] ?? 0;
-    const after = before + (units[l.variantId] ?? 0);
+      l.unitPrice * BigInt(l.quantity) - BigInt(discounts[lineKey(l)]);
+    gross += l.unitPrice * BigInt(units[lineKey(l)] ?? 0);
+    const before = state.units?.[lineKey(l)] ?? 0;
+    const after = before + (units[lineKey(l)] ?? 0);
     if (after > l.quantity) throw new ConflictException();
     if (after !== l.quantity) full = false;
     amount +=
@@ -89,16 +97,13 @@ export function allocateDiscount(order: {
   }));
   shares.sort((a, b) =>
     a.remainder === b.remainder
-      ? a.variantId.localeCompare(b.variantId)
+      ? lineKey(a).localeCompare(lineKey(b))
       : a.remainder > b.remainder
         ? -1
         : 1,
   );
   let extra = order.discount - shares.reduce((s, l) => s + l.share, 0n);
   return Object.fromEntries(
-    shares.map((l) => [
-      l.variantId,
-      Number(l.share + (extra-- > 0n ? 1n : 0n)),
-    ]),
+    shares.map((l) => [lineKey(l), Number(l.share + (extra-- > 0n ? 1n : 0n))]),
   );
 }

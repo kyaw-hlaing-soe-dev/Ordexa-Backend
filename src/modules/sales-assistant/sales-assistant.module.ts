@@ -1,3 +1,4 @@
+import { TelegramSession } from './services/telegram-session.js';
 import { TelegramDraftController } from './controllers/telegram-drafts.controller.js';
 import { TelegramDrafts } from './services/telegram-drafts.js';
 import { TelegramLocal } from './services/telegram-local.js';
@@ -23,6 +24,7 @@ import { TelegramReplyService } from './services/telegram-reply.service.js';
   providers: [
     TelegramLocal,
     TelegramDrafts,
+    TelegramSession,
     TelegramConfigService,
     TelegramDiagnosticService,
     TelegramOrderIntakeService,

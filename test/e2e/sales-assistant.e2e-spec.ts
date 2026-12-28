@@ -1,11 +1,21 @@
 import { expect, it, vi } from 'vitest';
 import { TelegramLocal } from '../../src/modules/sales-assistant/services/telegram-local.js';
 
-it('polls private messages locally, replies with the grouping controls and advances the offset after handling', async () => {
+it('polls messages and callbacks, sends inline confirmation and advances the offset after handling', async () => {
   const update = { update_id: 111, message: { text: 'one item' } };
+  const markup = {
+    inline_keyboard: [
+      [
+        { text: 'Confirm Order', callback_data: 'order:confirm:fixture' },
+        { text: 'Edit', callback_data: 'order:edit:fixture' },
+        { text: 'Cancel', callback_data: 'order:cancel:fixture' },
+      ],
+    ],
+  };
   const receive = vi.fn().mockResolvedValue({
     data: { received: true },
-    reply: '1 message',
+    reply: 'Review order',
+    markup,
     chat: '123',
   });
   const bot = new TelegramLocal({ receive } as never);
@@ -38,12 +48,12 @@ it('polls private messages locally, replies with the grouping controls and advan
       method: 'sendMessage',
       body: {
         chat_id: '123',
-        reply_markup: { keyboard: [[{ text: 'Done' }, { text: 'Cancel' }]] },
+        reply_markup: markup,
       },
     });
     expect(requests[2]).toMatchObject({
       method: 'getUpdates',
-      body: { offset: 112 },
+      body: { offset: 112, allowed_updates: ['message', 'callback_query'] },
     });
   } finally {
     bot.onModuleDestroy();
@@ -73,8 +83,12 @@ it('checks the bot identity and rejects conflicting webhooks for polling', async
       );
       expect(await bot.verify('shop')).toEqual(
         url
-          ? { state: 'webhook_conflict' }
-          : { state: 'verified', username: 'test_ordexa_bot' },
+          ? { state: 'webhook_conflict', username: 'test_ordexa_bot' }
+          : {
+              state: 'polling_starting',
+              username: 'test_ordexa_bot',
+              pendingUpdates: 0,
+            },
       );
     }
   } finally {

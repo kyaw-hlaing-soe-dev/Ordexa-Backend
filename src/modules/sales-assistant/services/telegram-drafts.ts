@@ -14,10 +14,13 @@ import {
   type ShopIdentity,
 } from '../../memberships/index.js';
 
+import { mainMenu, TelegramSession } from './telegram-session.js';
+
 type Tx = Prisma.TransactionClient;
 const updateSchema = z.object({
   update_id: z.int().nonnegative(),
   message: z.unknown().optional(),
+  callback_query: z.unknown().optional(),
 });
 const messageSchema = z.object({
   chat: z.object({ type: z.literal('private'), id: z.int().positive() }),
@@ -38,28 +41,19 @@ export function polling() {
     process.env.APP_ENV !== 'production'
   );
 }
-// A development token exists only for this API process and its configured shop.
-let sessionToken: string | undefined;
+// Credentials are supplied only by the backend environment, including polling.
 export function botToken() {
-  return process.env.TELEGRAM_BOT_TOKEN || sessionToken;
+  return process.env.TELEGRAM_BOT_TOKEN;
 }
-export function acceptsLocalToken(shop: string) {
-  return (
-    polling() &&
-    process.env.APP_ENV === 'development' &&
-    process.env.TELEGRAM_BUSINESS_ID === shop &&
-    !botToken()
-  );
+export function acceptsLocalToken(_shop: string) {
+  return false;
 }
-export function installLocalToken(shop: string, token: string) {
-  if (!acceptsLocalToken(shop)) throw new ConflictException();
-  sessionToken = token;
+export function installLocalToken(_shop: string, _token: string) {
+  throw new ConflictException('Configure Telegram credentials on the backend.');
 }
-export function configured(shop: string) {
+export function configured(_shop: string) {
   return Boolean(
-    botToken() &&
-    (polling() || process.env.TELEGRAM_WEBHOOK_SECRET) &&
-    process.env.TELEGRAM_BUSINESS_ID === shop,
+    botToken() && (polling() || process.env.TELEGRAM_WEBHOOK_SECRET),
   );
 }
 async function lock(tx: Tx, shop: string) {
@@ -68,14 +62,26 @@ async function lock(tx: Tx, shop: string) {
 async function enabled(tx: Tx, businessId: string) {
   return (
     configured(businessId) &&
-    !!(await tx.telegramConfiguration.findUnique({ where: { businessId } }))
-      ?.enabled
+    !!(
+      await tx.telegramConfiguration.findUnique({
+        where: {
+          businessId,
+          business: {
+            status: 'ACTIVE',
+            OR: [{ trialEndsAt: null }, { trialEndsAt: { gt: new Date() } }],
+          },
+        },
+      })
+    )?.enabled
   );
 }
 
 @Injectable()
 export class TelegramDrafts {
-  constructor(@Inject(PrismaService) private db: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private db: PrismaService,
+    @Inject(TelegramSession) private sessions: TelegramSession,
+  ) {}
   async inbox(actor: ShopIdentity, businessId: string) {
     return this.db.$transaction(async (tx) => {
       const { id: memberId } = await requireShopMember(tx, actor, businessId);
@@ -129,46 +135,209 @@ export class TelegramDrafts {
   async receive(body: unknown) {
     const parsed = updateSchema.safeParse(body);
     if (!parsed.success) throw new BadRequestException();
-    const businessId = process.env.TELEGRAM_BUSINESS_ID;
-    if (!businessId || !configured(businessId))
-      throw new ServiceUnavailableException();
+    if (!configured('')) throw new ServiceUnavailableException();
     const message = messageSchema.safeParse(parsed.data.message);
-    return this.db.$transaction(async (tx) => {
-      await lock(tx, businessId);
-      if (!(await enabled(tx, businessId)))
-        throw new ServiceUnavailableException();
-      const receipt = await tx.telegramWebhookReceipt.createMany({
-        data: [
-          {
+    const callback = z
+      .object({
+        id: z.string(),
+        data: z.string().max(64),
+        from: z.object({
+          id: z.int().positive(),
+          is_bot: z.literal(false).optional(),
+        }),
+        message: z.object({
+          chat: z.object({
+            type: z.literal('private'),
+            id: z.int().positive(),
+          }),
+        }),
+      })
+      .safeParse(parsed.data.callback_query);
+    const validCallback =
+      callback.success &&
+      callback.data.from.id === callback.data.message.chat.id;
+    const chatId = validCallback
+      ? callback.data.from.id
+      : message.success
+        ? message.data.chat.id
+        : undefined;
+    try {
+      return await this.db.$transaction(async (tx) => {
+        await lock(tx, 'platform-updates');
+        const duplicate = await tx.telegramWebhookReceipt.findFirst({
+          where: { updateId: BigInt(parsed.data.update_id) },
+          select: { id: true, reply: true },
+        });
+        if (duplicate) {
+          const saved = z
+            .object({
+              chat: z.string(),
+              text: z.string(),
+              markup: z
+                .object({
+                  inline_keyboard: z.array(
+                    z.array(
+                      z.object({ text: z.string(), callback_data: z.string() }),
+                    ),
+                  ),
+                })
+                .optional(),
+              processed: z.boolean().optional(),
+            })
+            .safeParse(duplicate.reply);
+          return {
+            data: {
+              received: true,
+              duplicate: true,
+              processed: saved.success
+                ? (saved.data.processed ?? false)
+                : false,
+            },
+            ...(saved.success
+              ? {
+                  chat: saved.data.chat,
+                  reply: saved.data.text,
+                  markup: saved.data.markup,
+                }
+              : {}),
+            callbackId: validCallback ? callback.data.id : undefined,
+          };
+        }
+        if (
+          !chatId ||
+          (!validCallback &&
+            (!message.success || message.data.from.id !== chatId))
+        )
+          return {
+            data: { received: true, duplicate: false, processed: false },
+          };
+        const chat = String(chatId);
+        const text = message.success
+          ? (message.data.text ?? message.data.caption ?? '').trim()
+          : '';
+        const command =
+          message.success && message.data.forward_origin ? '' : text;
+        const deepLink =
+          /^\/start(?:@[a-z0-9_]+)?\s+shop_([0-9a-f-]{36})$/i.exec(
+            command,
+          )?.[1];
+        const pairCode = /^\/(?:start|pair)\s+([0-9a-f]{24})$/i.exec(
+          command,
+        )?.[1];
+        const pairing = pairCode
+          ? await tx.telegramSeller.findFirst({
+              where: { code: digest(pairCode), expires: { gt: new Date() } },
+            })
+          : null;
+        const binding = await tx.telegramChat.findUnique({ where: { chat } });
+        const businessId =
+          deepLink ??
+          pairing?.businessId ??
+          binding?.businessId ??
+          process.env.TELEGRAM_BUSINESS_ID;
+        if (!businessId || !z.string().uuid().safeParse(businessId).success)
+          return {
+            data: { received: true, duplicate: false, processed: false },
+            chat,
+            reply: 'Open a shop link or pair this chat from Ordexa.',
+          };
+        if (!(await enabled(tx, businessId)))
+          return {
+            data: { received: true, duplicate: false, processed: false },
+            chat,
+            reply: 'This shop is unavailable. Open an active shop link.',
+          };
+        if (deepLink || pairing) {
+          await tx.telegramChat.upsert({
+            where: { chat },
+            create: { chat, businessId },
+            update: { businessId },
+          });
+          // Switching shops invalidates all old summaries for this chat.
+          await tx.telegramSeller.updateMany({
+            where: { chat },
+            data: { messages: [] },
+          });
+        }
+        const receipt = await tx.telegramWebhookReceipt.createMany({
+          data: [
+            {
+              businessId,
+              updateId: BigInt(parsed.data.update_id),
+              updateType: validCallback
+                ? 'callback_query'
+                : message.success
+                  ? 'message'
+                  : 'other',
+            },
+          ],
+          skipDuplicates: true,
+        });
+        const data = {
+          received: true,
+          duplicate: !receipt.count,
+          processed: false,
+        };
+        if (
+          !receipt.count ||
+          (!validCallback &&
+            (!message.success || message.data.chat.id !== message.data.from.id))
+        )
+          return {
+            data,
+            callbackId: validCallback ? callback.data.id : undefined,
+          };
+        const reply = structuredClone(
+          await this.process(
+            tx,
             businessId,
-            updateId: BigInt(parsed.data.update_id),
-            updateType: message.success ? 'message' : 'other',
-          },
-        ],
-        skipDuplicates: true,
+            chat,
+            text,
+            message.success && Boolean(message.data.forward_origin),
+            String(parsed.data.update_id),
+            validCallback ? callback.data.data : undefined,
+          ),
+        );
+        if (reply.markup) {
+          reply.markup = {
+            inline_keyboard: reply.markup.inline_keyboard.map((row) =>
+              row.map((button) => ({
+                ...button,
+                callback_data: button.callback_data.startsWith('menu:')
+                  ? button.callback_data + ':' + businessId
+                  : button.callback_data,
+              })),
+            ),
+          };
+        }
+        await tx.telegramWebhookReceipt.updateMany({
+          where: { businessId, updateId: BigInt(parsed.data.update_id) },
+          data: { reply: JSON.parse(JSON.stringify({ chat, ...reply })) },
+        });
+        return {
+          data: { ...data, processed: reply.processed ?? false },
+          chat,
+          reply: reply.text,
+          markup: reply.markup,
+          callbackId: validCallback ? callback.data.id : undefined,
+        };
       });
-      const data = {
-        received: true,
-        duplicate: !receipt.count,
-        processed: false,
-      };
+    } catch (error) {
+      // Receipt, session and order have all rolled back; retry the same session key.
       if (
-        !receipt.count ||
-        !message.success ||
-        message.data.chat.id !== message.data.from.id
+        chatId &&
+        (error instanceof BadRequestException ||
+          error instanceof ConflictException)
       )
-        return { data };
-      const chat = String(message.data.chat.id);
-      const text = (message.data.text ?? message.data.caption ?? '').trim();
-      const reply = await this.process(
-        tx,
-        businessId,
-        chat,
-        text,
-        Boolean(message.data.forward_origin),
-      );
-      return { data, chat, reply };
-    });
+        return {
+          data: { received: true, duplicate: false, processed: false },
+          chat: String(chatId),
+          reply:
+            'Order could not be confirmed. Check stock, prices and shop settings. Tap Edit to review again, or retry Confirm Order.',
+          callbackId: validCallback ? callback.data.id : undefined,
+        };
+      throw error;
+    }
   }
   private async process(
     tx: Tx,
@@ -176,6 +345,8 @@ export class TelegramDrafts {
     chat: string,
     text: string,
     forwarded: boolean,
+    updateId: string,
+    callback?: string,
   ) {
     const command = forwarded ? '' : text;
     const code = /^\/(?:start|pair)\s+([0-9a-f]{24})$/i.exec(command)?.[1];
@@ -193,7 +364,10 @@ export class TelegramDrafts {
       },
     });
     if (!seller)
-      return 'Open Orders → Telegram in Ordexa and send a new pairing command. / အော်ဒါများမှ ချိတ်ဆက်ကုဒ်အသစ် ယူပါ။';
+      return {
+        ...mainMenu,
+        text: 'Shop selected. Pair this private chat from Orders > Telegram in Ordexa to use staff actions.',
+      };
     const { memberId, messages } = seller;
     const where = { businessId_memberId: { businessId, memberId } };
     if (code) {
@@ -205,32 +379,22 @@ export class TelegramDrafts {
         where,
         data: { chat, code: null, expires: null, messages: [] },
       });
-      return 'Connected. Forward messages and tap Done. / ချိတ်ဆက်ပြီးပါပြီ။ စာပို့ပြီး Done နှိပ်ပါ။';
+      return {
+        ...mainMenu,
+        text: 'Connected. Choose an action.',
+      };
     }
-    if (/^\/cancel$|^Cancel$/i.test(command)) {
-      await tx.telegramSeller.update({ where, data: { messages: [] } });
-      return 'Batch cleared. / စာများရှင်းပြီးပါပြီ။';
-    }
-    if (/^\/done$|^Done$/i.test(command)) {
-      if (!messages.length) return 'Forward a message first. / စာအရင်ပို့ပါ။';
-      const draft = await tx.telegramDraft.create({
-        data: { businessId, memberId, messages },
-      });
-      await tx.telegramSeller.update({ where, data: { messages: [] } });
-      return (
-        'Draft #' +
-        draft.id.slice(0, 8) +
-        ' · Review in Orders / အော်ဒါများတွင် စစ်ဆေးပါ။'
-      );
-    }
-    if (!text || command.startsWith('/'))
-      return 'Forward text or captions, then tap Done. / စာပို့ပြီး Done နှိပ်ပါ။';
-    if (messages.length >= 20 || messages.join('').length + text.length > 12000)
-      return 'Batch full. Tap Done or Cancel. / Done သို့မဟုတ် Cancel နှိပ်ပါ။';
-    await tx.telegramSeller.update({
-      where,
-      data: { messages: { push: text } },
-    });
-    return String(messages.length + 1) + ' message(s) / စောင် · Done / Cancel';
+    if (forwarded)
+      return { text: 'Send /start to enter an order step by step.' };
+    return this.sessions.handle(
+      tx,
+      businessId,
+      memberId,
+      chat,
+      messages,
+      text,
+      updateId,
+      callback,
+    );
   }
 }

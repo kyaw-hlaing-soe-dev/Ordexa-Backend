@@ -8,7 +8,7 @@ export const ORDER_INTAKE_PORT = Symbol('ORDER_INTAKE_PORT');
  * Orders owns the concrete implementation: idempotent CONFIRMED order creation,
  * order history/events and stock deduction through Inventory's write contract in
  * one transaction. Sales Assistant supplies parsed customer/items and a stable
- * idempotency key anchored to the `telegram_webhook_receipts` row ID.
+ * idempotency key anchored to a receipt or durable intake session identity.
  */
 export type OrderIntakeItem = {
   variantId: string | null;
@@ -21,11 +21,12 @@ export type OrderIntakeItem = {
 
 export type CreateConfirmedOrderIntakeInput = {
   businessId: string;
-  /** Stable per webhook receipt ID, e.g. `telegram:<receipt-uuid>`. */
+  /** Stable per checkout, e.g. `telegram:session:<session-uuid>`. */
   idempotencyKey: string;
   source: 'TELEGRAM';
   telegramUpdateId?: string;
   senderExternalId: string;
+  memberId?: string;
   customer: {
     name: string;
     phone: string;

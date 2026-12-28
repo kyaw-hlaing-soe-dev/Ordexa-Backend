@@ -36,3 +36,7 @@ With installed dependencies and Node 26.13.0, npm run lint, TypeScript no-emit a
 ## 2026-12-26 update — Telegram intake adapter
 
 Current checks, TODO counts and remaining issues for the Orders-owned `ORDER_INTAKE_PORT` adapter and webhook processing are recorded in [progress-tracker](progress-tracker.md#2026-12-26--telegram-orderintakeport-wiring). Verified `npm run typecheck`, `npm run lint`, `npm run build`, 98 Vitest tests and 3 passing HTTP tests, plus a live local PostgreSQL webhook delivery showing `processed: true`, one `CONFIRMED` order and one `-2` stock movement; temporary fixture rows were removed. Remaining unverified items are real Telegram webhook registration, sender-to-owner authorization, custom catalog-free items, a dedicated bot actor, status notifications and production/hosted database checks.
+
+## 2026-12-28 update - multi-tenant Telegram
+
+Local implementation and verification are recorded in [progress tracker](progress-tracker.md#2026-12-28---multi-tenant-telegram-staff-assistant). Typecheck/build/lint, 128 unit/integration tests and 9 HTTP/transport tests pass. Migration and live provider/database gates remain open; see [Telegram contract and deployment notes](TELEGRAM_INTAKE.md).
