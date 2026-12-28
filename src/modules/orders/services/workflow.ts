@@ -12,7 +12,7 @@ import type {
 import { withIdempotency } from '../../../common/idempotency.js';
 import { move } from '../../inventory/index.js';
 import type { Action } from '../dto/workflow.js';
-import { lineKey, quote, type State } from './refunds.js';
+import { completeRefund, lineKey, quote, type State } from './refunds.js';
 type Tx = Prisma.TransactionClient;
 function check(condition: unknown): asserts condition {
   if (!condition) throw new ConflictException();
@@ -206,25 +206,11 @@ export async function runWorkflow(
         delete s.pending;
         break;
       case 'refund': {
-        const q = s.pending;
-        check(q && q.amount === a.amount);
+        const refund = completeRefund(o, s, a.amount);
         reference = 'refund:' + a.reference.toUpperCase();
-        data.quote = q;
-        s.refunded = (s.refunded ?? 0) + q.amount;
-        if (q.fee) s.feeReturned = true;
-        const units = (s.units ??= {});
-        for (const [v, n] of Object.entries(q.units))
-          units[v] = (units[v] ?? 0) + n;
-        if (status === 'NEW') {
-          s.excluded = { ...units };
-          if (o.items.every((i) => units[lineKey(i)] === i.quantity))
-            status = 'CANCELLED';
-        }
-        if (BigInt(s.refunded) === o.total) {
-          collectionStatus = 'REFUNDED';
-          if (status === 'NEW') status = 'CANCELLED';
-        }
-        delete s.pending;
+        data.quote = refund.quote;
+        if (refund.cancel) status = 'CANCELLED';
+        if (refund.full) collectionStatus = 'REFUNDED';
         break;
       }
     }

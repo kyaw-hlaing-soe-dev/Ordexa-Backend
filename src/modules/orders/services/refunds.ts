@@ -107,3 +107,31 @@ export function allocateDiscount(order: {
     shares.map((l) => [lineKey(l), Number(l.share + (extra-- > 0n ? 1n : 0n))]),
   );
 }
+
+// The caller owns the order transaction and persists the event and new state together.
+export function completeRefund(
+  order: { status: string; total: bigint; items: Line[] },
+  state: State,
+  amount: number,
+) {
+  const pending = state.pending;
+  if (!pending || pending.amount !== amount) throw new ConflictException();
+  state.refunded = (state.refunded ?? 0) + amount;
+  if (pending.fee) state.feeReturned = true;
+  const units = (state.units ??= {});
+  for (const [key, quantity] of Object.entries(pending.units)) {
+    units[key] = (units[key] ?? 0) + quantity;
+  }
+  const full = BigInt(state.refunded) === order.total;
+  const unconfirmed = order.status === 'NEW';
+  if (unconfirmed) state.excluded = { ...units };
+  delete state.pending;
+  return {
+    quote: pending,
+    full,
+    cancel:
+      unconfirmed &&
+      (full ||
+        order.items.every((item) => units[lineKey(item)] === item.quantity)),
+  };
+}

@@ -22,7 +22,10 @@ import type {
   BusinessMember,
   OrderStatus,
 } from '../../../generated/prisma/client.js';
-import { canTransition } from '../policies/order-transition.policy.js';
+import {
+  canTransition,
+  permitsOrderAction,
+} from '../policies/order-transition.policy.js';
 import { move, moveAcrossWarehouses } from '../../inventory/index.js';
 type Tx = Prisma.TransactionClient;
 const labels = {
@@ -278,12 +281,7 @@ export async function transition(
       const state = order.workflow as State;
       if (
         !order.creatorId ||
-        state.pending ||
-        (next === 'CONFIRMED' &&
-          order.paymentMethod !== 'Cash on Delivery' &&
-          state.payment !== 'paid') ||
-        (next === 'DELIVERED' && state.shipping !== 'sent') ||
-        (next === 'CANCELLED' && (state.shipping || state.payment === 'review'))
+        !permitsOrderAction(next, order.paymentMethod, state)
       )
         throw new ConflictException();
       if (next === 'DELIVERED') state.shipping = 'delivered';
