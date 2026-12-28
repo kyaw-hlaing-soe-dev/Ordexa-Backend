@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../../../infrastructure/database/prisma.service.js';
 import { AdminRepository } from './admin.repository.js';
+import { AdminQueries } from './admin-queries.js';
 
-describe('AdminRepository AI reporting', () => {
+describe('Admin settings and quotas', () => {
   it('reads archived settings without reviving retired options', async () => {
     const db = {
       platformSetting: {
@@ -17,7 +18,7 @@ describe('AdminRepository AI reporting', () => {
         }),
       },
     };
-    const repository = new AdminRepository(db as unknown as PrismaService);
+    const repository = new AdminQueries(db as unknown as PrismaService);
     const settings = await repository.readSettings();
     expect(settings).toMatchObject({
       name: 'Local shop',

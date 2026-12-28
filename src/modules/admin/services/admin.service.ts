@@ -1,60 +1,63 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
 import { AdminRepository } from '../repositories/admin.repository.js';
+import { AdminQueries } from '../repositories/admin-queries.js';
 
 @Injectable()
 export class AdminService {
   constructor(
+    @Inject(AdminQueries) private readonly queries: AdminQueries,
     @Inject(AdminRepository) private readonly repository: AdminRepository,
   ) {}
 
   async me(subject: string) {
-    const user = await this.repository.findAdministrator(subject);
+    const user = await this.queries.findAdministrator(subject);
+    if (!user?.admin) throw new ForbiddenException();
     return {
-      userId: user!.id,
-      displayName: user!.displayName,
-      email: user!.email,
-      role: user!.admin!.role,
+      userId: user.id,
+      displayName: user.displayName,
+      email: user.email,
+      role: user.admin.role,
     };
   }
 
   dashboard() {
-    return this.repository.overview();
+    return this.queries.overview();
   }
 
   users() {
-    return this.repository.listUsers();
+    return this.queries.listUsers();
   }
 
   user(userId: string) {
-    return this.repository.user(userId);
+    return this.queries.user(userId);
   }
 
   businesses() {
-    return this.repository.listBusinesses();
+    return this.queries.listBusinesses();
   }
 
   business(businessId: string) {
-    return this.repository.business(businessId);
+    return this.queries.business(businessId);
   }
 
   memberships() {
-    return this.repository.listMemberships();
+    return this.queries.listMemberships();
   }
 
   administrators() {
-    return this.repository.listAdministrators();
+    return this.queries.listAdministrators();
   }
 
   settings() {
-    return this.repository.readSettings();
+    return this.queries.readSettings();
   }
 
   auditLogs() {
-    return this.repository.listAuditLogs();
+    return this.queries.listAuditLogs();
   }
 
   aiUsage() {
-    return this.repository.aiUsage();
+    return this.queries.aiUsage();
   }
 
   suspendUser(adminId: string, userId: string, reason: string) {
