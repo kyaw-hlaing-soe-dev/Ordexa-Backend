@@ -16,13 +16,15 @@ import { initializeStock } from '../../inventory/index.js';
 import { recentOrders } from '../../orders/index.js';
 
 export const mainMenu: SessionReply = {
-  text: 'Choose an action:',
+  text: '🟣 Ordexa | ဆိုင်အကူ\n\nမင်္ဂလာပါ။ အော်ဒါကောက်ဖို့၊ ပစ္စည်းစာရင်းကြည့်ဖို့ အောက်က ခလုတ်ကို နှိပ်ပါ။',
   markup: {
     inline_keyboard: [
-      [{ text: 'Order ကောက်မယ်', callback_data: 'menu:order' }],
-      [{ text: 'Item ကြည့်မလား', callback_data: 'menu:items' }],
-      [{ text: 'Product ထည့်မယ်', callback_data: 'menu:product' }],
-      [{ text: 'Orders ကြည့်မယ်', callback_data: 'menu:orders' }],
+      [{ text: '🛍️ အော်ဒါကောက်မယ်', callback_data: 'menu:order' }],
+      [
+        { text: '🔍 ပစ္စည်းရှာမယ်', callback_data: 'menu:items' },
+        { text: '➕ ပစ္စည်းထည့်မယ်', callback_data: 'menu:product' },
+      ],
+      [{ text: '📋 အော်ဒါစာရင်း', callback_data: 'menu:orders' }],
     ],
   },
 };
@@ -86,19 +88,19 @@ export type SessionReply = {
   processed?: boolean;
 };
 const prompts = {
-  browse: 'Send a product name or SKU to search.',
-  quantity: 'Enter quantity (1-10000).',
-  customName: 'Enter the custom item name.',
-  customPrice: 'Enter the unit price in whole MMK.',
-  productName: 'Enter the product name.',
-  productPrice: 'Enter the price in whole MMK.',
-  productStock: 'Enter opening stock (0-1000000).',
-  name: 'What is the customer name? (/cancel to stop)',
-  phone: 'What is the customer phone number?',
+  browse: '🔍 ရှာချင်တဲ့ ပစ္စည်းအမည် ဒါမှမဟုတ် SKU ကို ရိုက်ပို့ပါ။',
+  quantity: 'အရေအတွက် ရိုက်ပို့ပါ (1–10000)။',
+  customName: 'စာရင်းထဲမှာ မရှိသေးတဲ့ ပစ္စည်းအမည်ကို ရိုက်ပို့ပါ။',
+  customPrice: 'တစ်ခုဈေးကို ကျပ်ပြည့်နဲ့ ရိုက်ပို့ပါ။',
+  productName: '📦 ပစ္စည်းအမည်ကို ရိုက်ပို့ပါ။',
+  productPrice: 'ရောင်းဈေးကို ကျပ်ပြည့်နဲ့ ရိုက်ပို့ပါ။',
+  productStock: 'လက်ရှိ ပစ္စည်းအရေအတွက်ကို ရိုက်ပို့ပါ (0–1000000)။',
+  name: '👤 ဝယ်သူအမည်ကို ရိုက်ပို့ပါ။ ရပ်ချင်ရင် /cancel ကို နှိပ်ပါ။',
+  phone: '📱 ဝယ်သူရဲ့ ဖုန်းနံပါတ်ကို ရိုက်ပို့ပါ။',
   items:
-    'Search by any part of a name or SKU, or send SKU x quantity. Choose Custom Item for an unlisted item.',
-  address: 'Send the delivery address, or /skip to leave it blank.',
-  review: 'Review the order below.',
+    'အမည် ဒါမှမဟုတ် SKU နဲ့ ပစ္စည်းရှာပါ။ SKU x အရေအတွက် ပုံစံနဲ့လည်း ပို့နိုင်ပါတယ်။ စာရင်းထဲမှာ မရှိရင် «အခြားပစ္စည်း» ကို နှိပ်ပါ။',
+  address: '📍 ပို့ရမယ့်လိပ်စာကို ရိုက်ပို့ပါ။ ကျော်ချင်ရင် /skip ကို နှိပ်ပါ။',
+  review: 'အော်ဒါအသေးစိတ်ကို စစ်ဆေးပါ။',
 };
 function review(s: Session): SessionReply {
   const total = s.items.reduce(
@@ -109,20 +111,20 @@ function review(s: Session): SessionReply {
     text: [
       s.name,
       s.phone,
-      `Address: ${s.address || 'Not provided'}`,
+      `လိပ်စာ - ${s.address || 'မထည့်ထားပါ'}`,
       ...s.items.map(
         (i) =>
           `${i.description.slice(0, 80)} (${i.sku.slice(0, 80)}) x ${i.quantity} @ ${i.unitPriceMmk} MMK`,
       ),
-      `Total: ${total} MMK`,
-      'Confirm this order?',
+      `စုစုပေါင်း ${total} MMK`,
+      'ဒီအော်ဒါကို အတည်ပြုမလား။',
     ].join('\n'),
     markup: {
       inline_keyboard: [
         [
-          { text: 'Confirm Order', callback_data: `order:confirm:${s.id}` },
-          { text: 'Edit', callback_data: `order:edit:${s.id}` },
-          { text: 'Cancel', callback_data: `order:cancel:${s.id}` },
+          { text: '✅ အတည်ပြု', callback_data: `order:confirm:${s.id}` },
+          { text: '✏️ ပြင်မယ်', callback_data: `order:edit:${s.id}` },
+          { text: '✖️ ပယ်ဖျက်', callback_data: `order:cancel:${s.id}` },
         ],
       ],
     },
@@ -176,7 +178,7 @@ export class TelegramSession {
         return {
           text:
             rows.map((r) => r.id + ': ' + r.status).join('\n') ||
-            'No orders yet.',
+            'အော်ဒါ မရှိသေးပါ။',
         };
       }
       const step =
@@ -222,7 +224,7 @@ export class TelegramSession {
         };
       if (match[1] === 'cancel') {
         await save();
-        return { text: 'Order cancelled. Send /start to begin again.' };
+        return { text: 'အော်ဒါကို ပယ်ဖျက်ပြီးပါပြီ။ ပြန်စဖို့ /start ကို နှိပ်ပါ။' };
       }
       if (match[1] === 'edit') {
         s.id = randomUUID();
@@ -255,13 +257,13 @@ export class TelegramSession {
       );
       await save();
       return {
-        text: `Order confirmed (${result.orderId}). Send /start for another order.`,
+        text: `✅ အော်ဒါအတည်ပြုပြီးပါပြီ (${result.orderId})။ နောက်အော်ဒါအတွက် /start ကို နှိပ်ပါ။`,
         processed: true,
       };
     }
     if (/^\/cancel$|^Cancel$/i.test(text)) {
       await save();
-      return { text: 'Order cancelled. Send /start to begin again.' };
+      return { text: 'အော်ဒါကို ပယ်ဖျက်ပြီးပါပြီ။ ပြန်စဖို့ /start ကို နှိပ်ပါ။' };
     }
     if (/^\/(start|restart)(?:@[a-z0-9_]+)?$/i.test(text)) {
       s = sessionSchema.parse({
@@ -315,7 +317,7 @@ export class TelegramSession {
       await initializeStock(tx, businessId, memberId, product.id, Number(text));
       await save();
       return {
-        text: 'Product added.',
+        text: '✅ ပစ္စည်းထည့်ပြီးပါပြီ။',
         markup: mainMenu.markup,
         processed: true,
       };
@@ -329,11 +331,11 @@ export class TelegramSession {
       s.step = 'items';
       await save(s);
       return {
-        text: 'Item added. Search again or finish items.',
+        text: 'ပစ္စည်းထည့်ပြီးပါပြီ။ နောက်တစ်မျိုး ဆက်ရှာပါ၊ ဒါမှမဟုတ် «ရွေးပြီးပြီ» ကို နှိပ်ပါ။',
         markup: {
           inline_keyboard: [
-            [{ text: 'Done', callback_data: 'item:done:' + s.id }],
-            [{ text: 'Custom Item', callback_data: 'item:custom:' + s.id }],
+            [{ text: '✅ ရွေးပြီးပြီ', callback_data: 'item:done:' + s.id }],
+            [{ text: '➕ အခြားပစ္စည်း', callback_data: 'item:custom:' + s.id }],
           ],
         },
       };
@@ -352,7 +354,7 @@ export class TelegramSession {
               .join('\n') || 'No matches.',
         };
       return {
-        text: 'Choose an item, or refine your search.',
+        text: 'ပစ္စည်းတစ်မျိုးကို ရွေးပါ။ ရှာဖွေစကားလုံး ပြောင်းပြီးလည်း ရှာနိုင်ပါတယ်။',
         markup: {
           inline_keyboard: [
             ...s.choices.map((p, i) => [
@@ -364,9 +366,9 @@ export class TelegramSession {
                 callback_data: 'item:pick:' + s!.id + ':' + i,
               },
             ]),
-            [{ text: 'Custom Item', callback_data: 'item:custom:' + s.id }],
+            [{ text: '➕ အခြားပစ္စည်း', callback_data: 'item:custom:' + s.id }],
             ...(s.items.length
-              ? [[{ text: 'Done', callback_data: 'item:done:' + s.id }]]
+              ? [[{ text: '✅ ရွေးပြီးပြီ', callback_data: 'item:done:' + s.id }]]
               : []),
           ],
         },
@@ -433,7 +435,7 @@ export class TelegramSession {
                   inline_keyboard: [
                     [
                       {
-                        text: 'Custom Item',
+                        text: '➕ အခြားပစ္စည်း',
                         callback_data: 'item:custom:' + s.id,
                       },
                     ],
