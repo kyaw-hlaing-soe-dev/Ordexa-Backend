@@ -25,7 +25,9 @@ export const reportSchema = z.object({
   customerDue: money,
   courierDue: money,
   unknown: z.int(),
-  daily: z.array(z.object({ date: z.string(), sales: money })),
+  daily: z.array(
+    z.object({ date: z.string(), sales: money, orders: z.int().nonnegative() }),
+  ),
   products: z.array(
     z.object({
       id: z.string(),
@@ -93,7 +95,7 @@ WITH shop AS (
  GROUP BY variant_id HAVING sum(quantity-returned)>0
  ORDER BY units DESC,revenue DESC,id LIMIT 10
 ), days AS (
- SELECT to_char(delivered_at AT TIME ZONE 'Asia/Yangon','YYYY-MM-DD') AS day,sum(net) AS sales
+ SELECT to_char(delivered_at AT TIME ZONE 'Asia/Yangon','YYYY-MM-DD') AS day,sum(net) AS sales,count(*) AS orders
  FROM delivered GROUP BY 1
 ), details AS (
  SELECT l.id,l.order_id AS "orderId",l.number,l.moment AS "at",l.kind,l.payment_method AS method,l.amount::text AS amount
@@ -112,7 +114,7 @@ SELECT jsonb_build_object(
  'customerDue',(SELECT COALESCE(sum(total),0)::text FROM balances WHERE creator_id IS NOT NULL AND NOT coalesce(collected OR verified OR settled,false)),
  'courierDue',(SELECT COALESCE(sum(total),0)::text FROM balances WHERE collected AND NOT settled),
  'unknown',(SELECT count(*) FROM shop WHERE creator_id IS NULL OR (status='DELIVERED' AND delivered_at IS NULL)),
- 'daily',coalesce((SELECT jsonb_agg(jsonb_build_object('date',day,'sales',sales::text) ORDER BY day) FROM days),'[]'),
+ 'daily',coalesce((SELECT jsonb_agg(jsonb_build_object('date',day,'sales',sales::text,'orders',orders) ORDER BY day) FROM days),'[]'),
  'products',coalesce((SELECT jsonb_agg(jsonb_build_object('id',id,'name',name,'units',units,'sales',revenue::text) ORDER BY units DESC,revenue DESC,id) FROM products),'[]'),
  'count',count(*),'rows',coalesce((SELECT jsonb_agg(details ORDER BY "at" DESC,id DESC) FROM details),'[]')
  ) AS report FROM ledger`;

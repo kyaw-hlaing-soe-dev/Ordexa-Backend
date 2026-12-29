@@ -1067,12 +1067,15 @@ try {
     .send(settings)
     .expect(200);
   if (process.env.ORDEXA_BROWSER_TEST) {
-    await seedDraft([
+    const browserDraft = await seedDraft([
       'Name: Telegram buyer',
       'Phone: 09112233445',
       'Address: Yangon',
       'sku=WEB123 qty=2',
     ]);
+    await db.telegramImage.create({
+      data: { businessId: shop, draftId: browserDraft.id, fileId: 'fixture' },
+    });
     browserMode = true;
     await app.listen(0, '127.0.0.1');
     const { stdout } = await promisify(execFile)(
@@ -1080,6 +1083,7 @@ try {
       [process.env.ORDEXA_BROWSER_TEST],
       {
         env: {
+          ORDEXA_VISUAL_QA: process.env.ORDEXA_VISUAL_QA,
           PATH: process.env.PATH,
           HOME: process.env.HOME,
           TMPDIR: process.env.TMPDIR,
@@ -1152,7 +1156,9 @@ try {
     Math.round(performance.now() - startReport),
   );
   assert.equal(pageTwo.sales, '500000000');
-  assert.deepEqual(pageTwo.daily, [{ date: '2024-02-01', sales: '500000000' }]);
+  assert.deepEqual(pageTwo.daily, [
+    { date: '2024-02-01', sales: '500000000', orders: 10000 },
+  ]);
   assert.equal(pageTwo.refunds, '10000');
   assert.equal(pageTwo.count, 10001);
   assert.equal(pageTwo.rows.length, 25);

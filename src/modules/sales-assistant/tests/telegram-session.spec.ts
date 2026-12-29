@@ -22,11 +22,9 @@ function fixture() {
       createMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     telegramChat: {
-      findUnique: vi
-        .fn()
-        .mockResolvedValue({
-          businessId: '00000000-0000-4000-8000-000000000099',
-        }),
+      findUnique: vi.fn().mockResolvedValue({
+        businessId: '00000000-0000-4000-8000-000000000099',
+      }),
       upsert: vi.fn(),
     },
     telegramSeller: {
@@ -321,7 +319,13 @@ describe('multi-tenant menu and item flows', () => {
     const r = await f.send('/start');
     expect(
       r.markup!.inline_keyboard.flat().map((b) => b.callback_data),
-    ).toEqual(['menu:order', 'menu:items', 'menu:product', 'menu:orders']);
+    ).toEqual([
+      'menu:order',
+      'menu:items',
+      'menu:product',
+      'menu:orders',
+      'menu:forward',
+    ]);
     await f.send('Hi');
     expect(f.state()).toEqual([]);
     expect(f.createConfirmedOrder).not.toHaveBeenCalled();
