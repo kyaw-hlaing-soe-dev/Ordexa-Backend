@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  NotFoundException,
   ConflictException,
   Injectable,
   Inject,
@@ -16,6 +17,8 @@ import {
 
 import { mainMenu, TelegramSession } from './telegram-session.js';
 
+import { forwardedOrder } from './forwarded-order.js';
+import { downloadPhoto } from './telegram-photo.js';
 type Tx = Prisma.TransactionClient;
 const updateSchema = z.object({
   update_id: z.int().nonnegative(),
@@ -30,6 +33,15 @@ const messageSchema = z.object({
   }),
   text: z.string().optional(),
   caption: z.string().optional(),
+  photo: z
+    .array(
+      z.object({
+        file_id: z.string().min(1).max(1024),
+        width: z.int(),
+        height: z.int(),
+      }),
+    )
+    .optional(),
   forward_origin: z.unknown().optional(),
 });
 const digest = (code: string) =>
@@ -94,12 +106,39 @@ export class TelegramDrafts {
         paired: Boolean(seller?.chat),
         drafts: await tx.telegramDraft.findMany({
           where,
-          select: { id: true, messages: true, createdAt: true },
+          select: {
+            id: true,
+            images: { select: { id: true } },
+            messages: true,
+            createdAt: true,
+          },
           orderBy: { createdAt: 'asc' },
           take: 50,
         }),
       };
     });
+  }
+  async image(
+    actor: ShopIdentity,
+    businessId: string,
+    draftId: string,
+    id: string,
+  ) {
+    const image = await this.db.$transaction(async (tx) => {
+      const { id: memberId } = await requireShopMember(tx, actor, businessId);
+      return tx.telegramImage.findFirst({
+        where: { businessId, draftId, id, draft: { memberId } },
+      });
+    });
+    if (!image?.fileId) throw new NotFoundException();
+    if (image.bytes) return Buffer.from(image.bytes).toString('base64');
+    const bytes = await downloadPhoto(botToken(), image.fileId);
+    const saved = await this.db.telegramImage.updateMany({
+      where: { businessId, draftId, id },
+      data: { bytes },
+    });
+    if (!saved.count) throw new NotFoundException();
+    return Buffer.from(bytes).toString('base64');
   }
   async pair(actor: ShopIdentity, businessId: string, disconnect = false) {
     return this.db.$transaction(async (tx) => {
@@ -296,6 +335,11 @@ export class TelegramDrafts {
             message.success && Boolean(message.data.forward_origin),
             String(parsed.data.update_id),
             validCallback ? callback.data.data : undefined,
+            message.success
+              ? message.data.photo
+                  ?.filter((p) => Math.max(p.width, p.height) <= 1280)
+                  .at(-1)?.file_id
+              : undefined,
           ),
         );
         if (reply.markup) {
@@ -347,6 +391,7 @@ export class TelegramDrafts {
     forwarded: boolean,
     updateId: string,
     callback?: string,
+    photo?: string,
   ) {
     const command = forwarded ? '' : text;
     const code = /^\/(?:start|pair)\s+([0-9a-f]{24})$/i.exec(command)?.[1];
@@ -384,8 +429,16 @@ export class TelegramDrafts {
         text: 'Connected. Choose an action.',
       };
     }
-    if (forwarded)
-      return { text: 'Send /start to enter an order step by step.' };
+    const response = await forwardedOrder(
+      tx,
+      { businessId, memberId },
+      messages,
+      text,
+      forwarded,
+      callback,
+      photo,
+    );
+    if (response) return response;
     return this.sessions.handle(
       tx,
       businessId,

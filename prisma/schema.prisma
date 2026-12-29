@@ -437,6 +437,7 @@ model OrderEvent {
 }
 
 model Order {
+  images TelegramImage[]
   @@index([businessId,customerId,createdAt])
   creatorId String? @map("creator_id") @db.Uuid
   creator BusinessMember? @relation(fields:[businessId,creatorId],references:[businessId,id],onDelete:Restrict)
@@ -586,6 +587,8 @@ model TelegramSeller {
 }
 
 model TelegramDraft {
+  images TelegramImage[]
+  @@unique([businessId,id])
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   businessId String @map("business_id") @db.Uuid
   memberId String @map("member_id") @db.Uuid
@@ -602,4 +605,18 @@ model TelegramChat {
   business Business @relation(fields: [businessId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   @@index([businessId])
   @@map("telegram_chats")
+}
+
+model TelegramImage {
+ id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+ businessId String @map("business_id") @db.Uuid
+ draftId String? @map("draft_id") @db.Uuid
+ orderId String? @map("order_id") @db.Uuid
+ draft TelegramDraft? @relation(fields:[businessId,draftId], references:[businessId,id],onDelete:Cascade)
+ order Order? @relation(fields:[businessId,orderId], references:[businessId,id],onDelete:Cascade)
+ fileId String? @map("file_id")
+ bytes Bytes?
+ @@index([businessId,draftId])
+ @@index([businessId,orderId])
+ @@map("telegram_images")
 }

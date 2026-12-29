@@ -1,6 +1,7 @@
 import { z } from 'zod';
 const money = z.int().min(0).max(1e12);
 export const manual = z.object({
+  telegramImageIds: z.array(z.uuid()).max(6).optional(),
   telegramDraftId: z.uuid().optional(),
   customerId: z.uuid().nullable(),
   customerVersion: z.int().nonnegative().optional(),

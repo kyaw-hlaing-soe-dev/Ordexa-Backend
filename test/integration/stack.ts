@@ -93,6 +93,17 @@ const telegramProvider = mock.method(
   async (input: string) => {
     const requestUrl = new URL(input);
     assert.equal(requestUrl.hostname, 'api.telegram.org');
+    if (requestUrl.pathname.endsWith('/getFile'))
+      return Response.json({
+        ok: true,
+        result: { file_path: 'photos/sample.jpg' },
+      });
+    if (requestUrl.pathname.endsWith('/photos/sample.jpg'))
+      return new Response(
+        new Uint8Array(
+          jpeg.encode({ width: 8, height: 8, data: Buffer.alloc(256) }).data,
+        ),
+      );
     const method = requestUrl.pathname.split('/').at(-1);
     assert.ok(
       ['getMe', 'getWebhookInfo', 'sendMessage'].includes(method ?? ''),
@@ -887,16 +898,53 @@ try {
     db.telegramDraft.create({
       data: { businessId: shop, memberId: seller.memberId, messages },
     });
-  const seeded = await seedDraft(['Su Su', 'Phone: 09123456789', 'Yangon']);
+
+  const click = (data: string) =>
+    telegram.receive({
+      update_id: ++seq,
+      callback_query: {
+        id: String(seq),
+        data,
+        from: { id: 123 },
+        message: { chat: { id: 123, type: 'private' } },
+      },
+    });
+  const forwardStart = await click('menu:forward:' + shop);
+  assert.ok('markup' in forwardStart);
+  const done = forwardStart.markup!.inline_keyboard[0][0].callback_data;
+  for (const file_id of ['first', 'second']) {
+    const forwarded = {
+      update_id: ++seq,
+      message: {
+        chat: { type: 'private', id: 123 },
+        from: { id: 123 },
+        forward_origin: { type: 'user' },
+        caption: 'Su Su',
+        photo: [{ width: 8, height: 8, file_id }],
+      },
+    };
+    await telegram.receive(forwarded);
+    await telegram.receive(forwarded);
+  }
+  await click(done);
+  await click(done);
   const drafts = await inbox();
   assert.equal(drafts.length, 1);
-  assert.equal(drafts[0].id, seeded.id);
+  assert.deepEqual(drafts[0].messages, ['Su Su', 'Su Su']);
+  const photos = drafts[0].images;
+  assert.equal(photos.length, 2);
+  assert.deepEqual(Object.keys(photos[0]), ['id']);
+  const photoPreview =
+    '/telegram/drafts/' + drafts[0].id + '/images/' + photos[0].id;
+  await read(photoPreview, 'manager').expect(404);
+  await read(photoPreview, 'staff').expect(200);
   assert.equal(
     (await read('/telegram').expect(200)).body.data.drafts.length,
     0,
   );
   const draftBody = {
     telegramDraftId: drafts[0].id,
+    telegramImageIds: [photos[0].id],
     customerId: null,
     customerName: 'Su Su',
     phone: '09123456789',
@@ -940,6 +988,15 @@ try {
     submitDraft(),
   ]);
   assert.equal(firstDraft.body.data.id, secondDraft.body.data.id);
+  const photoPath =
+    '/orders/' + firstDraft.body.data.id + '/images/' + photos[0].id;
+  await read(photoPath, 'staff').expect(403);
+  await read(photoPath, 'manager').expect(200);
+  await read(photoPreview, 'staff').expect(404);
+  assert.equal(
+    await db.telegramImage.count({ where: { id: photos[1].id } }),
+    0,
+  );
   assert.equal(firstDraft.body.data.source, 'Telegram Bot');
   assert.equal(firstDraft.body.data.orderStatus, 'Pending');
   assert.equal(await stock(), initialDraftStock);

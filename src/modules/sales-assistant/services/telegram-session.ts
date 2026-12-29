@@ -23,6 +23,7 @@ export const mainMenu: SessionReply = {
       [{ text: 'Item ကြည့်မလား', callback_data: 'menu:items' }],
       [{ text: 'Product ထည့်မယ်', callback_data: 'menu:product' }],
       [{ text: 'Orders ကြည့်မယ်', callback_data: 'menu:orders' }],
+      [{ text: 'Start order · စာများပို့ရန်', callback_data: 'menu:forward' }],
     ],
   },
 };
