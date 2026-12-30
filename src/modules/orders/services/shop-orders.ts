@@ -22,7 +22,10 @@ import type {
   BusinessMember,
   OrderStatus,
 } from '../../../generated/prisma/client.js';
-import { canTransition } from '../policies/order-transition.policy.js';
+import {
+  canTransition,
+  permitsOrderAction,
+} from '../policies/order-transition.policy.js';
 import { move, moveAcrossWarehouses } from '../../inventory/index.js';
 type Tx = Prisma.TransactionClient;
 const labels = {
@@ -34,6 +37,7 @@ const labels = {
 } as const;
 import { allocateDiscount, type State } from './refunds.js';
 const include = {
+  images: { select: { id: true } },
   events: {
     orderBy: { version: 'asc' },
     select: {
@@ -63,6 +67,7 @@ function present(o: Prisma.OrderGetPayload<{ include: typeof include }>) {
   }));
   return {
     id: o.id,
+    images: o.images,
     businessId: o.businessId,
     version: o.version,
     workflow: o.workflow,
@@ -150,12 +155,8 @@ export async function create(
     if (existing.commandHash !== commandHash) throw new ConflictException();
     return present(existing);
   }
-  if (input.telegramDraftId) {
-    const consumed = await tx.telegramDraft.deleteMany({
-      where: { businessId, memberId: m.id, id: input.telegramDraftId },
-    });
-    if (!consumed.count) throw new ConflictException('Draft unavailable');
-  }
+  if (input.telegramImageIds?.length && !input.telegramDraftId)
+    throw new ConflictException('Draft required');
   const businessProfile = await tx.businessProfile.findUnique({
     where: { businessId },
     select: { details: true },
@@ -250,6 +251,28 @@ export async function create(
     },
     include,
   });
+  if (input.telegramDraftId && input.telegramImageIds?.length) {
+    const ids = input.telegramImageIds;
+    const linked = await tx.telegramImage.updateMany({
+      where: {
+        businessId,
+        draftId: input.telegramDraftId,
+        draft: { memberId: m.id },
+        id: { in: ids },
+        bytes: { not: null },
+      },
+      data: { draftId: null, fileId: null, orderId: order.id },
+    });
+    if (linked.count !== ids.length)
+      throw new ConflictException('Review the photos again');
+    order.images = ids.map((id) => ({ id }));
+  }
+  if (input.telegramDraftId) {
+    const consumed = await tx.telegramDraft.deleteMany({
+      where: { businessId, memberId: m.id, id: input.telegramDraftId },
+    });
+    if (!consumed.count) throw new ConflictException('Draft unavailable');
+  }
   return present(order);
 }
 export async function transition(
@@ -278,12 +301,7 @@ export async function transition(
       const state = order.workflow as State;
       if (
         !order.creatorId ||
-        state.pending ||
-        (next === 'CONFIRMED' &&
-          order.paymentMethod !== 'Cash on Delivery' &&
-          state.payment !== 'paid') ||
-        (next === 'DELIVERED' && state.shipping !== 'sent') ||
-        (next === 'CANCELLED' && (state.shipping || state.payment === 'review'))
+        !permitsOrderAction(next, order.paymentMethod, state)
       )
         throw new ConflictException();
       if (next === 'DELIVERED') state.shipping = 'delivered';

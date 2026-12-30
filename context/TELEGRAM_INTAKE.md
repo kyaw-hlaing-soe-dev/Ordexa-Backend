@@ -6,9 +6,17 @@ One platform bot serves all enabled shops. TELEGRAM_BOT_TOKEN and TELEGRAM_WEBHO
 
 An authenticated member obtains a five-minute, single-use pairing code from POST /api/v1/businesses/:businessId/telegram/pair (201; response data: {code: string, expires: ISO timestamp}). Send /pair <code> or /start <code> in a private Telegram chat. Pair each shop membership separately. The existing DELETE on that same path disconnects the membership (200; data: {disconnected: true}). These routes are unchanged.
 
-/start shop_<business UUID> durably selects the shop in telegram_chats. /start uses that binding (or the optional deprecated TELEGRAM_BUSINESS_ID fallback). With neither, the bot asks for a shop link/pairing code. The four requested Myanmar menu labels appear as inline buttons. Only paired active members of an active, enabled shop with an unexpired trial can perform staff actions. An unpaired visitor can select a shop and sees pairing instructions and the menu; a public link does not authorize order creation, catalog writes or order history. This remains a seller/staff assistant, not anonymous customer checkout.
+/start shop_<business UUID> durably selects the shop in telegram_chats. /start uses that binding (or the optional deprecated TELEGRAM_BUSINESS_ID fallback). With neither, the bot asks for a shop link/pairing code. The menu includes guided actions and Start order for forwarded messages. Only paired active members of an active, enabled shop with an unexpired trial can perform staff actions. An unpaired visitor can select a shop and sees pairing instructions and the menu; a public link does not authorize order creation, catalog writes or order history. This remains a seller/staff assistant, not anonymous customer checkout.
 
 Changing shops clears prior member sessions for the chat. Menu callbacks carry the shop ID; item and summary callbacks carry a session UUID. Old shop menus, expired sessions, replaced search results and old summaries cannot write into a new flow. Sessions expire after 24 hours. Greetings and random text outside an active flow create no drafts or orders. Groups, forwarded commands and sender/chat mismatches cannot enter staff flows.
+
+## Forwarded drafts
+
+Select Start order in a paired private chat. Forward text, captions and Telegram photos for one buyer, then select Done. A group accepts up to 30 text entries, 16,000 characters and six photos. An unfinished group expires after 24 hours on the next interaction. Cancel clears the group. Done saves one member-scoped draft. Review in Orders → Telegram Inbox and submit for approval. Stock changes only on confirmation.
+
+Apply migration `20270101000000_forwarded_images` before starting the upgraded API. The inbox exposes only image IDs. The draft owner can fetch a preview, which the server bounds and re-encodes as JPEG. Submission transfers only explicitly selected, previewed images to the order and clears their Telegram file references. Discarding or consuming the draft deletes its remaining images. Managers and owners can retrieve retained images. There is no OCR. Keep provider request paths out of logs.
+
+Local verification used disposable PostgreSQL, a Telegram fixture and a simulated Clerk session. Duplicate updates, repeated Done, unauthorized image reads, concurrent submission, retention, deletion and unchanged stock before approval passed. Live provider delivery remains unverified. No TODO markers were found in src/modules.
 
 ## Flows
 

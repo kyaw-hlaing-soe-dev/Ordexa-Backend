@@ -11,13 +11,9 @@ export const platformSettingsSchema = z.strictObject({
   defaultActive: z.boolean(),
   defaults: z.strictObject({
     monthly: quota,
-    analyst: quota,
-    planner: quota,
     assistant: quota,
     enabled: z.boolean(),
   }),
-  analyst: z.boolean(),
-  planner: z.boolean(),
   assistant: z.boolean(),
 });
 
@@ -32,13 +28,9 @@ export const defaultPlatformSettings: PlatformSettings = {
   defaultActive: true,
   defaults: {
     monthly: 500,
-    analyst: 200,
-    planner: 100,
     assistant: 300,
     enabled: true,
   },
-  analyst: true,
-  planner: true,
   assistant: true,
 };
 

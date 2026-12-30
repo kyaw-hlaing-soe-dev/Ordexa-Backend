@@ -31,10 +31,11 @@ try {
   assert.equal(await db.platformSetting.count(), 2);
   assert.equal(await db.adminAuditLog.count(), 3);
   assert.equal(await db.businessProfile.count(), 2);
-  const [result] = await db.$queryRaw<
-    { n: number }[]
-  >`SELECT count(*)::int AS n FROM pg_class WHERE relnamespace='public'::regnamespace AND relrowsecurity`;
-  assert.equal(result.n, 36);
+  const unprotected = await db.$queryRaw<{ tablename: string }[]>`
+    SELECT tablename FROM pg_tables
+    WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'
+      AND NOT rowsecurity`;
+  assert.deepEqual(unprotected, [], 'All application tables must enable RLS');
   await assert.rejects(
     db.businessInvitation.create({
       data: {

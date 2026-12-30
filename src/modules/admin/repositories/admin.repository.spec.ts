@@ -1,61 +1,32 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../../../infrastructure/database/prisma.service.js';
 import { AdminRepository } from './admin.repository.js';
+import { AdminQueries } from './admin-queries.js';
 
-describe('AdminRepository AI reporting', () => {
-  it('reports bounded job counts without inventing token or cost data', async () => {
-    const now = new Date();
-    const month = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
-    );
-    const nextMonth = new Date(
-      Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + 1, 1),
-    );
-    const findMany = vi.fn().mockResolvedValue([
-      {
-        businessId: 'business-id',
-        feature: 'MARKETING_ANALYST',
-        status: 'FAILED',
-        createdAt: new Date('2026-12-15T17:00:00.000Z'),
+describe('Admin settings and quotas', () => {
+  it('reads archived settings without reviving retired options', async () => {
+    const db = {
+      platformSetting: {
+        findFirst: async () => ({
+          value: {
+            name: 'Local shop',
+            analyst: true,
+            planner: false,
+            assistant: false,
+            defaults: { monthly: 42, analyst: 1, planner: 3 },
+          },
+        }),
       },
-      {
-        businessId: 'business-id',
-        feature: 'MARKETING_ANALYST',
-        status: 'COMPLETED',
-        createdAt: new Date('2026-12-15T17:20:00.000Z'),
-      },
-    ]);
-    const findMonthly = vi
-      .fn()
-      .mockResolvedValue([{ businessId: 'business-id', requestsUsed: 3 }]);
-    const repository = new AdminRepository({
-      aiJob: { findMany },
-      aiUsagePeriod: { findMany: findMonthly },
-    } as unknown as PrismaService);
-
-    await expect(repository.aiUsage()).resolves.toEqual({
-      data: [
-        {
-          shop: 'business-id',
-          day: '2026-12-15',
-          feature: 'analyst',
-          requests: 2,
-          failed: 1,
-          input: null,
-          output: null,
-          cents: null,
-        },
-      ],
-      available: true,
-      features: ['analyst', 'planner'],
-      monthly: [{ businessId: 'business-id', requestsUsed: 3 }],
-      periodStartsAt: month.toISOString(),
-      resetsAt: nextMonth.toISOString(),
-      truncated: false,
+    };
+    const repository = new AdminQueries(db as unknown as PrismaService);
+    const settings = await repository.readSettings();
+    expect(settings).toMatchObject({
+      name: 'Local shop',
+      assistant: false,
+      defaults: { monthly: 42 },
     });
-    expect(findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ take: 50_000 }),
-    );
+    expect(settings).not.toHaveProperty('analyst');
+    expect(settings.defaults).not.toHaveProperty('planner');
   });
 
   it('updates and audits the enforced monthly request quota', async () => {

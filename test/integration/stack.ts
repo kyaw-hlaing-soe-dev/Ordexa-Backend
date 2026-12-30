@@ -1,15 +1,11 @@
 import { TelegramDrafts } from '../../src/modules/sales-assistant/services/telegram-drafts.js';
 import jpeg from 'jpeg-js';
-import {
-  MarketingAnalystModule,
-  MarketingAnalystService,
-} from '../../src/modules/marketing-analyst/index.js';
-import { AiJobsService } from '../../src/modules/ai-usage/index.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { UnauthorizedException } from '@nestjs/common';
 import { seedAdmin } from '../../prisma/seeds/admin.seed.js';
 import assert from 'node:assert/strict';
+import { mock } from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
@@ -22,7 +18,6 @@ import { CustomersModule } from '../../src/modules/customers/index.js';
 import { BusinessProfileModule } from '../../src/modules/business-profile/index.js';
 import { AnalyticsModule } from '../../src/modules/analytics/index.js';
 import { AdminModule } from '../../src/modules/admin/index.js';
-import { MarketingPlannerModule } from '../../src/modules/marketing-planner/index.js';
 import { SalesAssistantModule } from '../../src/modules/sales-assistant/index.js';
 import { HealthModule } from '../../src/modules/health/index.js';
 const url = new URL(process.env.DATABASE_URL ?? '');
@@ -44,14 +39,12 @@ const adminToken = randomUUID();
 const moduleRef = await Test.createTestingModule({
   imports: [
     MembershipsModule,
-    MarketingAnalystModule,
     InventoryModule,
     OrdersModule,
     CustomersModule,
     BusinessProfileModule,
     AnalyticsModule,
     AdminModule,
-    MarketingPlannerModule,
     SalesAssistantModule,
     HealthModule,
   ],
@@ -94,6 +87,36 @@ await app.init();
 const db = app.get(PrismaService);
 const api = request(app.getHttpServer());
 const root = '/api/v1';
+const telegramProvider = mock.method(
+  globalThis,
+  'fetch',
+  async (input: string) => {
+    const requestUrl = new URL(input);
+    assert.equal(requestUrl.hostname, 'api.telegram.org');
+    if (requestUrl.pathname.endsWith('/getFile'))
+      return Response.json({
+        ok: true,
+        result: { file_path: 'photos/sample.jpg' },
+      });
+    if (requestUrl.pathname.endsWith('/photos/sample.jpg'))
+      return new Response(
+        new Uint8Array(
+          jpeg.encode({ width: 8, height: 8, data: Buffer.alloc(256) }).data,
+        ),
+      );
+    const method = requestUrl.pathname.split('/').at(-1);
+    assert.ok(
+      ['getMe', 'getWebhookInfo', 'sendMessage'].includes(method ?? ''),
+    );
+    const result =
+      method === 'getMe'
+        ? { is_bot: true, username: 'fixture_bot' }
+        : method === 'getWebhookInfo'
+          ? { url: 'https://fixture.invalid/webhook', pending_update_count: 0 }
+          : { message_id: 1 };
+    return Response.json({ ok: true, result });
+  },
+);
 const sync = (token: string) =>
   api
     .post(root + '/auth/sync')
@@ -166,25 +189,29 @@ try {
     '/customers',
     '/profile',
     '/members',
-    '/marketing-planner/plans',
     '/sales-assistant/configuration',
     '/dashboard',
-    '/performance',
   ]) {
     console.log('Checking', path);
     await read(path, 'other').expect(403);
     await read(path).expect(200);
   }
   for (const actor of ['manager', 'staff']) {
-    for (const path of [
-      '/members',
-      '/sales-assistant/configuration',
-      '/marketing-planner/plans',
-    ])
-      await read(path, actor).expect(403);
+    await read('/members', actor).expect(403);
   }
-  await read('/performance', 'staff').expect(403);
-  await read('/performance', 'manager').expect(200);
+  const telegramConfig = '/sales-assistant/configuration';
+  for (const actor of ['manager', 'staff']) {
+    await read(telegramConfig, actor).expect(200);
+    await api
+      .patch(base + telegramConfig)
+      .set('Authorization', 'Bearer ' + actor)
+      .send({ enabled: true })
+      .expect(403);
+  }
+  for (const retired of ['/performance', '/marketing-planner/plans']) {
+    await read(retired).expect(404);
+    await write(retired, {}).expect(404);
+  }
   await write('/products', {}, randomUUID(), 'other').expect(403);
 
   await read('/orders', 'staff').expect(403);
@@ -214,17 +241,6 @@ try {
     .set('Authorization', owner)
     .expect(200);
   await read(customerPath).expect(404);
-  const plans = '/marketing-planner/plans';
-  const draft = { title: 'Test draft', payload: { notes: 'Test' } };
-  const plan = (await write(plans, draft).expect(201)).body.data;
-  const planPath = base + plans + '/' + plan.id;
-  await api
-    .patch(planPath)
-    .set('Authorization', owner)
-    .send({ ...draft, title: 'Updated' })
-    .expect(200);
-  assert.equal((await read(plans)).body.data[0].title, 'Updated');
-  await api.delete(planPath).set('Authorization', owner).expect(204);
   const product = {
     name: 'တီရှပ်',
     sku: 'TEE',
@@ -805,7 +821,12 @@ try {
     .expect(200);
   const checkBot = () =>
     api.post(base + '/sales-assistant/configuration/check');
-  await checkBot().set('Authorization', 'Bearer staff').send({}).expect(403);
+  await checkBot().set('Authorization', 'Bearer other').send({}).expect(403);
+  const staffCheck = await checkBot()
+    .set('Authorization', 'Bearer staff')
+    .send({})
+    .expect(200);
+  assert.equal(staffCheck.body.data.state, 'verified');
   await checkBot()
     .set('Authorization', 'Bearer owner')
     .send({ token: '123456:' + 'x'.repeat(32) })
@@ -815,7 +836,14 @@ try {
     const receipt = await api
       .post(root + '/sales-assistant/webhook')
       .set('x-telegram-bot-api-secret-token', secret)
-      .send({ update_id })
+      .send({
+        update_id,
+        message: {
+          chat: { type: 'private', id: 789 },
+          from: { id: 789 },
+          text: '/start shop_' + shop,
+        },
+      })
       .expect(202);
     assert.deepEqual(receipt.body.data, {
       received: true,
@@ -837,32 +865,86 @@ try {
       message: { chat: { type: 'private', id }, from: { id }, text },
     });
   const pairCommand = '/pair ' + pairing.body.data.code;
-  await send(pairCommand);
-  await send(pairCommand, 456);
-  await send('Wrong sender', 456);
-  await send('cancel me');
-  await send('Cancel');
-  await send('Su Su');
-  await send('Su Su', 123, seq);
-  await send('Phone: 09123456789');
-  await send('Yangon');
-  await send('Done');
-  await send('Done');
+  const paired = await send(pairCommand);
+  assert.match(paired.reply ?? '', /Connected/);
+  const reused = await send(pairCommand, 456);
+  assert.match(reused.reply ?? '', /Pair this private chat/);
+  const menu = await send('/start');
+  assert.ok('markup' in menu);
+  const orderButton = menu.markup?.inline_keyboard
+    .flat()
+    .find((button) => button.callback_data.startsWith('menu:order:'));
+  assert.ok(orderButton);
+  const orderPrompt = await telegram.receive({
+    update_id: ++seq,
+    callback_query: {
+      id: String(seq),
+      data: orderButton.callback_data,
+      from: { id: 123 },
+      message: { chat: { id: 123, type: 'private' } },
+    },
+  });
+  assert.match(orderPrompt.reply ?? '', /name/i);
+  assert.match((await send('/cancel')).reply ?? '', /cancelled/i);
+
   const inbox = async () =>
     (await read('/telegram', 'staff').expect(200)).body.data.drafts;
+  assert.equal((await inbox()).length, 0);
+  const seller = await db.telegramSeller.findFirstOrThrow({
+    where: { businessId: shop, chat: '123' },
+  });
+  // Existing web drafts remain reviewable after the switch to guided bot intake.
+  const seedDraft = (messages: string[]) =>
+    db.telegramDraft.create({
+      data: { businessId: shop, memberId: seller.memberId, messages },
+    });
+
+  const click = (data: string) =>
+    telegram.receive({
+      update_id: ++seq,
+      callback_query: {
+        id: String(seq),
+        data,
+        from: { id: 123 },
+        message: { chat: { id: 123, type: 'private' } },
+      },
+    });
+  const forwardStart = await click('menu:forward:' + shop);
+  assert.ok('markup' in forwardStart);
+  const done = forwardStart.markup!.inline_keyboard[0][0].callback_data;
+  for (const file_id of ['first', 'second']) {
+    const forwarded = {
+      update_id: ++seq,
+      message: {
+        chat: { type: 'private', id: 123 },
+        from: { id: 123 },
+        forward_origin: { type: 'user' },
+        caption: 'Su Su',
+        photo: [{ width: 8, height: 8, file_id }],
+      },
+    };
+    await telegram.receive(forwarded);
+    await telegram.receive(forwarded);
+  }
+  await click(done);
+  await click(done);
   const drafts = await inbox();
   assert.equal(drafts.length, 1);
-  assert.deepEqual(drafts[0].messages, [
-    'Su Su',
-    'Phone: 09123456789',
-    'Yangon',
-  ]);
+  assert.deepEqual(drafts[0].messages, ['Su Su', 'Su Su']);
+  const photos = drafts[0].images;
+  assert.equal(photos.length, 2);
+  assert.deepEqual(Object.keys(photos[0]), ['id']);
+  const photoPreview =
+    '/telegram/drafts/' + drafts[0].id + '/images/' + photos[0].id;
+  await read(photoPreview, 'manager').expect(404);
+  await read(photoPreview, 'staff').expect(200);
   assert.equal(
     (await read('/telegram').expect(200)).body.data.drafts.length,
     0,
   );
   const draftBody = {
     telegramDraftId: drafts[0].id,
+    telegramImageIds: [photos[0].id],
     customerId: null,
     customerName: 'Su Su',
     phone: '09123456789',
@@ -906,6 +988,15 @@ try {
     submitDraft(),
   ]);
   assert.equal(firstDraft.body.data.id, secondDraft.body.data.id);
+  const photoPath =
+    '/orders/' + firstDraft.body.data.id + '/images/' + photos[0].id;
+  await read(photoPath, 'staff').expect(403);
+  await read(photoPath, 'manager').expect(200);
+  await read(photoPreview, 'staff').expect(404);
+  assert.equal(
+    await db.telegramImage.count({ where: { id: photos[1].id } }),
+    0,
+  );
   assert.equal(firstDraft.body.data.source, 'Telegram Bot');
   assert.equal(firstDraft.body.data.orderStatus, 'Pending');
   assert.equal(await stock(), initialDraftStock);
@@ -967,36 +1058,6 @@ try {
     .set('Authorization', mfa)
     .send({ enabled: true, monthlyRequestLimit: 1 })
     .expect(200);
-  const analyst = app.get(MarketingAnalystService);
-  const queue = (role: 'OWNER' | 'STAFF') =>
-    analyst.queueResearch(
-      {
-        subject: role.toLowerCase() + run,
-        organization: 'a' + run,
-        shopRole: role,
-      },
-      shop,
-      { product: 'test' },
-    );
-  await assert.rejects(queue('STAFF'), { status: 403 });
-  const attempts = await Promise.allSettled([queue('OWNER'), queue('OWNER')]);
-  assert.equal(attempts.filter((r) => r.status === 'fulfilled').length, 1);
-  assert.equal(
-    attempts.find((r) => r.status === 'rejected')?.reason.status,
-    429,
-  );
-  const job = await db.aiJob.findFirstOrThrow({ where: { businessId: shop } });
-  assert.equal(job.status, 'QUEUED');
-  const jobs = app.get(AiJobsService);
-  const claimed = await jobs.claimNext('MARKETING_ANALYST', shop);
-  assert.equal(claimed?.id, job.id);
-  await assert.rejects(jobs.complete(randomUUID(), job.id, { fixture: true }), {
-    status: 409,
-  });
-  await jobs.fail(shop, job.id, 'PROVIDER_UNAVAILABLE');
-  await assert.rejects(jobs.complete(shop, job.id, { fixture: true }), {
-    status: 409,
-  });
   const settings = (
     await api.get(admin + '/settings').set('Authorization', mfa)
   ).body.data;
@@ -1006,11 +1067,15 @@ try {
     .send(settings)
     .expect(200);
   if (process.env.ORDEXA_BROWSER_TEST) {
-    await send('Name: Telegram buyer');
-    await send('Phone: 09112233445');
-    await send('Address: Yangon');
-    await send('sku=WEB123 qty=2');
-    await send('Done');
+    const browserDraft = await seedDraft([
+      'Name: Telegram buyer',
+      'Phone: 09112233445',
+      'Address: Yangon',
+      'sku=WEB123 qty=2',
+    ]);
+    await db.telegramImage.create({
+      data: { businessId: shop, draftId: browserDraft.id, fileId: 'fixture' },
+    });
     browserMode = true;
     await app.listen(0, '127.0.0.1');
     const { stdout } = await promisify(execFile)(
@@ -1018,6 +1083,7 @@ try {
       [process.env.ORDEXA_BROWSER_TEST],
       {
         env: {
+          ORDEXA_VISUAL_QA: process.env.ORDEXA_VISUAL_QA,
           PATH: process.env.PATH,
           HOME: process.env.HOME,
           TMPDIR: process.env.TMPDIR,
@@ -1090,7 +1156,9 @@ try {
     Math.round(performance.now() - startReport),
   );
   assert.equal(pageTwo.sales, '500000000');
-  assert.deepEqual(pageTwo.daily, [{ date: '2024-02-01', sales: '500000000' }]);
+  assert.deepEqual(pageTwo.daily, [
+    { date: '2024-02-01', sales: '500000000', orders: 10000 },
+  ]);
   assert.equal(pageTwo.refunds, '10000');
   assert.equal(pageTwo.count, 10001);
   assert.equal(pageTwo.rows.length, 25);
@@ -1107,5 +1175,6 @@ try {
   );
   console.log('Stack checks passed');
 } finally {
+  telegramProvider.mock.restore();
   await app.close();
 }

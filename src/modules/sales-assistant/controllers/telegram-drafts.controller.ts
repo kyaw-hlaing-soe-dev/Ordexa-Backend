@@ -24,6 +24,16 @@ export class TelegramDraftController {
   ) {
     return { data: await this.drafts.inbox(req, shop) };
   }
+  @Get('drafts/:id/images/:imageId')
+  @Header('Cache-Control', 'private, no-store')
+  async image(
+    @Req() req: SessionRequest,
+    @Param('businessId', ParseUUIDPipe) shop: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('imageId', ParseUUIDPipe) imageId: string,
+  ) {
+    return { data: await this.drafts.image(req, shop, id, imageId) };
+  }
   @Post('pair')
   @Header('Cache-Control', 'private, no-store')
   async pair(

@@ -1,6 +1,6 @@
 # HTTP contract and adoption
 
-GET / and the shop dashboard are implemented. The current [snapshot](../contracts/openapi.json) is OpenAPI 3.0.3 written by a literal generator. The frontend has a separate 3.1.0 proposal with /api/v1 as its server URL. Keep GET / compatible. Review the proposed routes below before implementation.
+The [contract](../contracts/openapi.json) comes from scripts/generate-openapi.ts and scripts/workspace-paths.ts. Review generated changes alongside the frontend snapshot.
 
 | Base under /api/v1 | Planned operations                                                       | Access                                                                            |
 | ------------------ | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------- |
@@ -14,8 +14,6 @@ GET / and the shop dashboard are implemented. The current [snapshot](../contract
 | /orders            | GET list/detail, POST create and /{id}/confirm, /pack, /deliver, /cancel | Authorized shop operations                                                        |
 | /analytics         | GET sales summaries by Yangon date range                                 | Scoped read                                                                       |
 | /sales-assistant   | POST /webhook, GET conversations and POST handover                       | Verified bot for webhook, authorized staff otherwise                              |
-| /marketing-analyst | POST research, GET dated reports and evidence                            | Authorized shop user                                                              |
-| /marketing-planner | POST generation, GET plans and POST review                               | Owner review required                                                             |
 
 ## Shop dashboard
 
@@ -77,22 +75,18 @@ The business profile is served at `/api/v1/businesses/:businessId/profile`. Acti
 
 These paths are implemented but still need to be added to the reviewed shared OpenAPI artifact and exercised through authenticated HTTP integration tests before release. Registration DTOs must reject platform fields.
 
-## Marketing, Telegram and performance local infrastructure
+## Telegram local infrastructure
 
 The current backend snapshot also includes these additive routes:
 
 | Method | Path | Access and limitation |
 | --- | --- | --- |
-| GET | `/api/v1/businesses/:businessId/performance?period=today\|week\|days30\|month` | Verified bearer session plus active local shop membership. Returns the newest imported snapshot or an explicit `unavailable` response. Any returned snapshot is marked `verification: not_verified`; no provider connection has been verified. |
-| GET | `/api/v1/businesses/:businessId/marketing-planner/plans` | Verified business member; returns only plans in the selected shop. |
-| POST, PATCH | `/api/v1/businesses/:businessId/marketing-planner/plans[/:planId]` | Owner or manager; saves/updates drafts only. Evidence accepted from the browser is marked `USER_SUBMITTED`; provider-imported evidence is not accepted from clients. |
-| DELETE | `/api/v1/businesses/:businessId/marketing-planner/plans/:planId` | Owner or manager; draft plans only. |
 | GET, PATCH | `/api/v1/businesses/:businessId/sales-assistant/configuration` | Verified shop member can read; only the owner can change the enabled flag. Credentials are environment-only and never returned. Status is `configured_unverified`, not connected or verified. |
 | POST | `/api/v1/sales-assistant/webhook` | Public transport endpoint, protected by `X-Telegram-Bot-Api-Secret-Token`; uses server-side `TELEGRAM_BUSINESS_ID`. Deduplicates update IDs, processes paired private-chat intake and confirmation callbacks, and reports whether an order was processed. It does not persist the Telegram payload. |
 
 `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` and `TELEGRAM_BUSINESS_ID` are configured only on the backend. The example environment file contains blank values. The connection check verifies the backend-configured bot, but setting `enabled` does not register Telegram's webhook. Paired private-chat updates support guided order intake and inline confirmation; development polling and webhook delivery use the same receiver.
 
-The additive migration adds RLS-enabled per-business AI request quotas, monthly counters, durable job states, analyst evidence fields, saved marketing plans, Telegram settings/receipt records and performance snapshots. AI requests are counted atomically against a monthly request limit; absent or disabled limits fail closed. The queue is a persistence/claim/transition foundation only: no worker, AI provider, source collector or live provider adapter is configured. Do not equate request counts with provider tokens or spend.
+Marketing and Performance endpoints were retired. See [the migration guide](RETIREMENT.md).
 
 The new paths are reflected in the backend OpenAPI generator and snapshot. Run `node --import tsx scripts/generate-openapi.ts` after route/schema changes and review the diff. Database rollout, authenticated HTTP behavior, queue worker delivery, real provider credentials, Telegram webhook registration and provider metric verification remain untested.
 

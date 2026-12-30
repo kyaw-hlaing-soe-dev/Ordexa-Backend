@@ -29,7 +29,7 @@ node --import tsx scripts/generate-openapi.ts
 git diff --exit-code -- contracts/openapi.json
 ```
 
-The generator currently writes a fixed greeting document. Review [compatibility](API_SPEC.md) before replacing it. See [testing](TESTING.md) for pending coverage and [GitHub Flow](GIT_WORKFLOW.md) for review.
+The generator writes the workspace and platform contract. Review [compatibility](API_SPEC.md) before replacing it. See [testing](TESTING.md) for pending coverage and [GitHub Flow](GIT_WORKFLOW.md) for review.
 
 ## Environment selection
 

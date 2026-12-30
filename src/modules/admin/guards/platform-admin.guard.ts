@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import type { SessionRequest } from '../../auth/index.js';
 import { canAdminister } from '../policies/admin-permission.policy.js';
-import { AdminRepository } from '../repositories/admin.repository.js';
+import { AdminQueries } from '../repositories/admin-queries.js';
 
 export type PlatformAdminRequest = SessionRequest & {
   platformAdminId: string;
@@ -16,9 +16,7 @@ export type PlatformAdminRequest = SessionRequest & {
 
 @Injectable()
 export class PlatformAdminGuard implements CanActivate {
-  constructor(
-    @Inject(AdminRepository) private readonly admins: AdminRepository,
-  ) {}
+  constructor(@Inject(AdminQueries) private readonly admins: AdminQueries) {}
 
   async canActivate(context: ExecutionContext) {
     const request = context.switchToHttp().getRequest<SessionRequest>();

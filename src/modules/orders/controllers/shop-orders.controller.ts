@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   Headers,
   HttpCode,
   Inject,
@@ -48,6 +49,27 @@ export class ShopOrdersController {
     @Req() req: SessionRequest,
   ) {
     return this.shop.run(req, id, 'checkout', (tx, m) => list(tx, id, m.id));
+  }
+  @Header('Cache-Control', 'private, no-store')
+  @Get(':orderId/images/:imageId')
+  image(
+    @Param('businessId') businessId: string,
+    @Param('orderId') orderId: string,
+    @Param('imageId') imageId: string,
+    @Req() req: SessionRequest,
+  ) {
+    return this.shop.run(req, businessId, 'manage', async (tx) => {
+      const e = await tx.telegramImage.findFirst({
+        where: {
+          businessId,
+          orderId: parse(z.uuid(), orderId),
+          id: parse(z.uuid(), imageId),
+        },
+        select: { bytes: true },
+      });
+      if (!e?.bytes) throw new NotFoundException();
+      return Buffer.from(e.bytes).toString('base64');
+    });
   }
   @Get(':orderId/evidence/:eventId') proof(
     @Param('businessId') businessId: string,

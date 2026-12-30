@@ -323,7 +323,13 @@ describe('multi-tenant menu and item flows', () => {
     ]);
     expect(
       r.markup!.inline_keyboard.flat().map((b) => b.callback_data),
-    ).toEqual(['menu:order', 'menu:items', 'menu:product', 'menu:orders']);
+    ).toEqual([
+      'menu:order',
+      'menu:items',
+      'menu:product',
+      'menu:orders',
+      'menu:forward',
+    ]);
     await f.send('Hi');
     expect(f.state()).toEqual([]);
     expect(f.createConfirmedOrder).not.toHaveBeenCalled();

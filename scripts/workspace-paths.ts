@@ -36,12 +36,15 @@ const buyer = z.object({
   addresses: customers.addressBook,
 });
 const responseModels: Record<string, z.ZodType> = {
+  draftImage: z.string(),
+  orderImage: z.string(),
   telegramInbox: z.object({
     enabled: z.boolean(),
     paired: z.boolean(),
     drafts: z.array(
       z.object({
         id: z.uuid(),
+        images: z.array(z.object({ id: z.uuid() })).optional(),
         messages: z.array(z.string()),
         createdAt: z.iso.datetime(),
       }),
@@ -278,6 +281,8 @@ route(
 route('delete', 'customers/{customerId}', 'deleteCustomer');
 route('get', 'sales-overview', 'salesOverview');
 route('get', 'sales-overview/export', 'salesOverviewExport');
+route('get', 'telegram/drafts/{id}/images/{imageId}', 'draftImage');
+route('get', 'orders/{orderId}/images/{imageId}', 'orderImage');
 route('get', 'telegram', 'telegramInbox');
 route('post', 'telegram/pair', 'pairTelegram');
 route('delete', 'telegram/pair', 'disconnectTelegram');

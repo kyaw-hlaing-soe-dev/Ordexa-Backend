@@ -3,19 +3,8 @@ import ts from 'typescript';
 import { expect, it } from 'vitest';
 
 const allowed: Record<string, string[]> = {
-  admin: [
-    'users',
-    'businesses',
-    'memberships',
-    'settings',
-    'audit-logs',
-    'ai-usage',
-    'analytics',
-  ],
-  memberships: ['users', 'businesses', 'auth'],
-  auth: ['users'],
-  'ai-usage': ['memberships'],
-  'business-profile': ['users'],
+  admin: ['analytics'],
+  memberships: ['auth'],
   inventory: ['products'],
   orders: ['products', 'customers', 'inventory'],
   analytics: [
@@ -34,22 +23,6 @@ const allowed: Record<string, string[]> = {
     'inventory',
     'customers',
     'orders',
-  ],
-  'marketing-analyst': [
-    'auth',
-    'memberships',
-    'ai-usage',
-    'business-profile',
-    'products',
-  ],
-  'marketing-planner': [
-    'auth',
-    'memberships',
-    'ai-usage',
-    'business-profile',
-    'products',
-    'analytics',
-    'marketing-analyst',
   ],
 };
 
