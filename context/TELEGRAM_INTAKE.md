@@ -154,3 +154,7 @@ notifications. Do not enable this partial code as a completed bot.
 Team decisions: verify bilingual label/phone examples with real anonymized input;
 agree on retention and explicit repeat-order behavior for identical pastes; review
 the enum compatibility and migration against an isolated database before rollout.
+
+## Burmese staff menu
+
+The Telegram welcome uses a purple circle beside Ordexa. Order entry and recent orders each have a full-width row, with product search and creation sharing the middle row. The focused session suite passed all 17 tests. TODO lines in the changed service and test files: 0. Live Telegram mobile rendering remains unverified.

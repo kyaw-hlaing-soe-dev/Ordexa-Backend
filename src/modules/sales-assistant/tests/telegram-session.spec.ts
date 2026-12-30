@@ -117,12 +117,12 @@ describe('guided Telegram intake', () => {
     expect(JSON.parse(f.state()[0]).step).toBe('items');
     await f.send('sku=BOOK qty=2');
     const reply = await f.send('Yangon');
-    expect(reply.text).toContain('Total: 3000 MMK');
-    expect(reply.text).toContain('Address: Yangon');
+    expect(reply.text).toContain('စုစုပေါင်း 3000 MMK');
+    expect(reply.text).toContain('လိပ်စာ - Yangon');
     expect(reply.markup?.inline_keyboard[0].map((b) => b.text)).toEqual([
-      'Confirm Order',
-      'Edit',
-      'Cancel',
+      '✅ အတည်ပြု',
+      '✏️ ပြင်မယ်',
+      '✖️ ပယ်ဖျက်',
     ]);
     expect(f.createConfirmedOrder).not.toHaveBeenCalled();
   });
@@ -317,6 +317,10 @@ describe('multi-tenant menu and item flows', () => {
   it('opens a menu on start without collecting customer data', async () => {
     const f = fixture();
     const r = await f.send('/start');
+    expect(r.text).toContain('🟣 Ordexa');
+    expect(r.markup?.inline_keyboard.map((row) => row.length)).toEqual([
+      1, 2, 1,
+    ]);
     expect(
       r.markup!.inline_keyboard.flat().map((b) => b.callback_data),
     ).toEqual([
@@ -357,7 +361,7 @@ describe('multi-tenant menu and item flows', () => {
     const custom = await f.send('1');
     await f.send('', custom.markup!.inline_keyboard[0][0].callback_data);
     const summary = await f.send('/skip');
-    expect(summary.text).toContain('Total: 3500 MMK');
+    expect(summary.text).toContain('စုစုပေါင်း 3500 MMK');
     await f.send('', summary.markup!.inline_keyboard[0][0].callback_data);
     expect(f.createConfirmedOrder.mock.calls[0][0].items[1]).toMatchObject({
       variantId: null,

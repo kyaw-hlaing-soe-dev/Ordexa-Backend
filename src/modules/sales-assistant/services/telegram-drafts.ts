@@ -278,13 +278,14 @@ export class TelegramDrafts {
           return {
             data: { received: true, duplicate: false, processed: false },
             chat,
-            reply: 'Open a shop link or pair this chat from Ordexa.',
+            reply:
+              '🟣 Ordexa မှ ကြိုဆိုပါတယ်။ ဆိုင်လင့်ခ်ကို ဖွင့်ပါ၊ ဒါမှမဟုတ် Ordexa ကနေ ဒီချတ်ကို ချိတ်ဆက်ပါ။',
           };
         if (!(await enabled(tx, businessId)))
           return {
             data: { received: true, duplicate: false, processed: false },
             chat,
-            reply: 'This shop is unavailable. Open an active shop link.',
+            reply: 'ဒီဆိုင်ကို လောလောဆယ် အသုံးပြုလို့ မရပါ။ ဖွင့်ထားတဲ့ဆိုင်ရဲ့ လင့်ခ်ကို သုံးပါ။',
           };
         if (deepLink || pairing) {
           await tx.telegramChat.upsert({
@@ -411,7 +412,7 @@ export class TelegramDrafts {
     if (!seller)
       return {
         ...mainMenu,
-        text: 'Shop selected. Pair this private chat from Orders > Telegram in Ordexa to use staff actions.',
+        text: '🟣 Ordexa မှ ကြိုဆိုပါတယ်။\n\nဆိုင်ကို ရွေးပြီးပါပြီ။ ဝန်ထမ်းမီနူး သုံးဖို့ Ordexa ရဲ့ Orders → Telegram မှာ ဒီချတ်ကို ချိတ်ဆက်ပါ။',
       };
     const { memberId, messages } = seller;
     const where = { businessId_memberId: { businessId, memberId } };
@@ -426,19 +427,10 @@ export class TelegramDrafts {
       });
       return {
         ...mainMenu,
-        text: 'Connected. Choose an action.',
+        text: mainMenu.text + '\n\n✅ ဆိုင်နဲ့ ချိတ်ဆက်ပြီးပါပြီ။',
       };
     }
-    const response = await forwardedOrder(
-      tx,
-      { businessId, memberId },
-      messages,
-      text,
-      forwarded,
-      callback,
-      photo,
-    );
-    if (response) return response;
+    if (forwarded) return { text: 'အော်ဒါကောက်ဖို့ /start ကို နှိပ်ပါ။' };
     return this.sessions.handle(
       tx,
       businessId,
